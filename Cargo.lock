@@ -435,6 +435,7 @@ dependencies = [
 name = "stdg-layers-steamapi"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "stdg-core",
  "tempfile",
 ]

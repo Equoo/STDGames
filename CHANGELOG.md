@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Epic Games through Legendary: `examples/clients/legendary.toml` (downloaded
+  into scratch, login kept with `[persist]`) and the windows runner's `epic`
+  mode. Its `epic` layer adds the login args from `legendary launch --json`,
+  importing the game dir into Legendary first; the game sets `app`.
+- `[client] interactive`: a client needing the terminal (a login prompt) is
+  never started in the background; a game needing it stops with a hint.
+  Ready checks running a command poll every 2 s.
+- `[client] setup`: a host command run when `creates` is missing (e.g. a
+  download). After a game, the `persist` files of its `needs` are saved
+  again, as host tools may have changed them (a refreshed login).
 - `[client] stop_after = "session"` and `stdgames session end`: stop such
   clients when a player leaves (default `never`). `client stop --all` stops
   every client stdgames started; `examples/session/stdgames-clients.service`

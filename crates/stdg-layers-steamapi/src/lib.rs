@@ -1,5 +1,6 @@
 //! `SteamApi` slot: native Steam client, emulator library, or online-fix overlay.
 
+mod epic;
 mod native;
 mod replace;
 
@@ -7,6 +8,7 @@ use std::path::Path;
 
 use stdg_core::{CommandSpec, Diagnostic};
 
+pub use epic::EpicLayer;
 pub use native::{SteamApiNativeLayer, SteamConfigBind};
 pub use replace::{
     Arch, LibReplace, Platform, ReplaceKind, SteamApiReplaceLayer, find_steam_api_libs,

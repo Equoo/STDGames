@@ -177,10 +177,38 @@ impl Client {
     }
 }
 
+/// Runs the client's `setup` command when what it creates is missing.
+#[expect(clippy::print_stdout, reason = "user-facing CLI output")]
+pub(crate) fn setup(id: &str, config: &ClientConfig) -> anyhow::Result<()> {
+    let Some(setup) = &config.setup else {
+        return Ok(());
+    };
+    if Path::new(&setup.creates).exists() {
+        return Ok(());
+    }
+    let Some((program, args)) = setup.command.split_first() else {
+        bail!("`{id}` [client] setup.command is empty");
+    };
+    println!("client {id}: setting up {}", setup.creates);
+    let status = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .status()
+        .with_context(|| format!("running {program}"))?;
+    if !status.success() || !Path::new(&setup.creates).exists() {
+        bail!(
+            "client {id}: setup failed ({status}), {} missing",
+            setup.creates
+        );
+    }
+    Ok(())
+}
+
 /// Starts the client unless it runs, then waits until it is ready.
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn ensure(id: &str, mode: &str) -> anyhow::Result<()> {
     let client = Client::load(id, mode)?;
+    setup(id, &client.config)?;
     if client.external() {
         println!("client {id}: ready (started outside stdgames)");
         return Ok(());
@@ -188,6 +216,11 @@ pub(crate) fn ensure(id: &str, mode: &str) -> anyhow::Result<()> {
     if client.ready() {
         println!("client {id}: ready");
         return Ok(());
+    }
+    if client.config.interactive && !client.running() {
+        bail!(
+            "client {id} is not ready and needs the terminal: run `stdgames client start {id}` first"
+        );
     }
     let mut child = {
         // Two launches at once start one client.
@@ -230,7 +263,13 @@ pub(crate) fn ensure(id: &str, mode: &str) -> anyhow::Result<()> {
                 client.file("log").display()
             );
         }
-        std::thread::sleep(Duration::from_millis(500));
+        // A command check may be a heavy program.
+        let poll = if client.config.ready.command.is_some() {
+            2000
+        } else {
+            500
+        };
+        std::thread::sleep(Duration::from_millis(poll));
     }
 }
 
@@ -296,9 +335,14 @@ pub(crate) fn run(command: ClientCommand) -> anyhow::Result<()> {
         ClientCommand::Start {
             id,
             mode,
-            foreground: true,
-        } => crate::run::run(&id, &mode, None, crate::run::Program::Game).map(|_| ()),
-        ClientCommand::Start { id, mode, .. } => ensure(&id, &mode),
+            foreground,
+        } => {
+            if foreground || Client::load(&id, &mode)?.config.interactive {
+                crate::run::run(&id, &mode, None, crate::run::Program::Game).map(|_| ())
+            } else {
+                ensure(&id, &mode)
+            }
+        }
         ClientCommand::Stop {
             id: Some(id), mode, ..
         } => stop(&id, &mode),
@@ -456,6 +500,8 @@ mod tests {
                 ready: stdg_core::ReadyCheck::default(),
                 stop_timeout: 1,
                 stop_after: stdg_core::StopAfter::Never,
+                setup: None,
+                interactive: false,
             },
         };
         let started = std::sync::atomic::AtomicU32::new(0);

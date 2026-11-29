@@ -6,7 +6,7 @@ mod resolved;
 mod saves;
 mod settings;
 
-pub use client::{ClientConfig, PersistConfig, ReadyCheck, RunningCheck, StopAfter};
+pub use client::{ClientConfig, PersistConfig, ReadyCheck, RunningCheck, Setup, StopAfter};
 pub use raw::{PartialGameConfig, PartialModeConfig};
 pub use resolved::ResolvedConfig;
 pub use saves::{GameDir, Overlay, SavesConfig};

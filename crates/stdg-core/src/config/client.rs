@@ -18,6 +18,21 @@ pub struct ClientConfig {
     /// When the launcher stops it on its own.
     #[serde(default)]
     pub stop_after: StopAfter,
+    /// Installs the client on the host when `creates` is missing.
+    pub setup: Option<Setup>,
+    /// Needs the terminal (e.g. a login prompt): never started in the background.
+    #[serde(default)]
+    pub interactive: bool,
+}
+
+/// A host command run before the client starts, until `creates` exists.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setup {
+    /// A path the command makes, e.g. the downloaded program.
+    pub creates: String,
+    /// The command.
+    pub command: Vec<String>,
 }
 
 /// When a client is stopped without a `client stop`.

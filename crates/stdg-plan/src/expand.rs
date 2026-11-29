@@ -189,17 +189,7 @@ pub(crate) fn expand_config<'a>(
         *need = expand_at(need, &vars, "needs")?;
     }
     if let Some(client) = &mut config.client {
-        for text in client
-            .running
-            .process
-            .iter_mut()
-            .chain(client.ready.file.as_mut())
-        {
-            *text = expand_at(text, &vars, "client")?;
-        }
-        for item in client.ready.command.iter_mut().flatten() {
-            *item = expand_at(item, &vars, "client")?;
-        }
+        expand_client(client, &vars)?;
     }
     if let Some(persist) = &mut config.persist {
         persist.dir = expand_at(&persist.dir, &vars, "persist.dir")?;
@@ -237,6 +227,26 @@ pub(crate) fn expand_config<'a>(
 }
 
 /// Expands every string inside a JSON value.
+fn expand_client(client: &mut stdg_core::ClientConfig, vars: &Vars<'_>) -> Result<(), CoreError> {
+    for text in client
+        .running
+        .process
+        .iter_mut()
+        .chain(client.ready.file.as_mut())
+    {
+        *text = expand_at(text, vars, "client")?;
+    }
+    for item in client.ready.command.iter_mut().flatten() {
+        *item = expand_at(item, vars, "client")?;
+    }
+    if let Some(setup) = &mut client.setup {
+        for item in std::iter::once(&mut setup.creates).chain(&mut setup.command) {
+            *item = expand_at(item, vars, "client.setup")?;
+        }
+    }
+    Ok(())
+}
+
 fn expand_json(value: &mut serde_json::Value, vars: &Vars<'_>, at: &str) -> Result<(), CoreError> {
     match value {
         serde_json::Value::String(s) => *s = expand_at(s, vars, at)?,
@@ -402,6 +412,8 @@ mod tests {
                 },
                 stop_timeout: 1,
                 stop_after: stdg_core::StopAfter::Never,
+                setup: None,
+                interactive: false,
             }),
             persist: Some(stdg_core::PersistConfig {
                 dir: "${storage.scratch}/home".to_string(),

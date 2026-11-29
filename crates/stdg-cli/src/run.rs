@@ -50,8 +50,9 @@ pub(crate) fn run(
 
     println!("launching {} ({})", plan.game_id, plan.mode_id);
     // A client lives in scratch space, possibly wiped since the last start.
-    if plan.config.client.is_some() {
+    if let Some(client) = &plan.config.client {
         std::fs::create_dir_all(&plan.config.root)?;
+        client::setup(&plan.game_id.0, client)?;
     }
     for var in CACHE_VARS {
         if let Some(dir) = plan.config.env.get(*var).filter(|d| d.starts_with('/')) {
@@ -100,10 +101,25 @@ pub(crate) fn run(
     if let Some(persist) = &persist {
         persist.save()?;
     }
+    // Host tools of a need may have changed its files, e.g. a refreshed login.
+    for need in &plan.config.needs {
+        let (id, mode) = client::parse_need(need);
+        if let Err(e) = save_need(id, mode) {
+            tracing::warn!("saving {id}'s kept files: {e:#}");
+        }
+    }
     let status = status?;
 
     println!("exited with {status}");
     Ok(exit_code(status))
+}
+
+fn save_need(id: &str, mode: &str) -> anyhow::Result<()> {
+    let (_, plan) = load_plan(id, mode, None)?;
+    if let Some(persist) = Persist::new(&plan.config)? {
+        persist.save()?;
+    }
+    Ok(())
 }
 
 /// Shell-style exit code: the process's code, or `128 + signal`.

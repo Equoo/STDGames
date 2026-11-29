@@ -1,0 +1,42 @@
+# Epic Games through Legendary (github.com/legendary-gl/legendary), a single
+# program with no background service, kept in scratch space. Log in once with
+# `stdgames client start legendary`, in a terminal: open the link it prints in
+# your browser and paste the authorizationCode. Only the login is kept
+# ([persist], about 1 KB). Games use it through the windows runner's `epic` mode.
+target = { kind = "native-linux" }
+root = "${storage.scratch}/clients/legendary"
+executable = "${game.root}/legendary"
+# Logs in, or refreshes a kept login, then exits.
+args = ["auth", "--disable-webview"]
+
+[env]
+LEGENDARY_CONFIG_PATH = "${game.root}/config"
+# Prints the login link instead of opening a browser from inside the
+# container, which can hang or run away (host browser wrappers, xdg-open).
+BROWSER = "echo"
+
+[saves]
+game_dir = "direct"
+
+[client]
+# The login prompt needs the terminal.
+interactive = true
+# Downloaded on the host at the first start.
+setup = { creates = "${game.root}/legendary", command = [
+	"sh", "-c", 'curl -fL -o "$$0.part" "$$1" && chmod +x "$$0.part" && mv "$$0.part" "$$0"',
+	"${game.root}/legendary",
+	"https://github.com/legendary-gl/legendary/releases/download/0.21.1/legendary_linux_x64",
+] }
+# Logged in: `status` names the account.
+ready = { command = [
+	"sh", "-c", 'out=$$(LEGENDARY_CONFIG_PATH="$$1" "$$0" status --json) && ! printf %s "$$out" | grep -q "<not logged in>"',
+	"${game.root}/legendary",
+	"${game.root}/config",
+], timeout = 600 }
+
+[persist]
+dir = "${game.root}/config"
+paths = ["user.json"]
+
+[modes.default]
+enabled = true

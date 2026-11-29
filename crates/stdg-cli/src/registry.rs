@@ -10,7 +10,7 @@ use stdg_layers_sandbox::{
     ContyLayer, SandboxLevel, USERNS_ENV, UserNs, fusermount_is_setuid_root, parse_userns_flag,
 };
 use stdg_layers_steamapi::{
-    Arch, LibReplace, Platform, ReplaceKind, SteamApiNativeLayer, SteamApiReplaceLayer,
+    Arch, EpicLayer, LibReplace, Platform, ReplaceKind, SteamApiNativeLayer, SteamApiReplaceLayer,
     SteamConfigBind, find_steam_api_libs,
 };
 use stdg_layers_supervision::SupervisionLayer;
@@ -117,6 +117,8 @@ pub(crate) fn build_registry() -> Registry {
     register(&mut registry, "steamapi-onlinefix", |r, c| {
         steamapi_replace(r, c, ReplaceKind::OnlineFix)
     });
+
+    register(&mut registry, "epic", epic_layer);
 
     register(&mut registry, "cgroup", |_, _| {
         Ok(Box::new(SupervisionLayer::new()))
@@ -253,6 +255,26 @@ fn manifest_index() -> &'static Result<ManifestIndex, String> {
             Err(e) => Err(format!("{e:#}")),
         }
     })
+}
+
+/// Epic login args from Legendary (`app`, `legendary`, `config_dir` params).
+fn epic_layer(r: &LayerRef, c: &ResolvedConfig) -> LayerResult {
+    let param = |param: &'static str| {
+        r.param(param)
+            .ok_or_else(|| ConfigError::MissingLayerParam {
+                layer: r.id.clone(),
+                param,
+            })
+    };
+    Ok(Box::new(EpicLayer {
+        app: r.param("app").map(str::to_string),
+        legendary: PathBuf::from(param("legendary")?),
+        env: r
+            .param("config_dir")
+            .map(|d| vec![("LEGENDARY_CONFIG_PATH".to_string(), d.to_string())])
+            .unwrap_or_default(),
+        game_root: c.root.clone(),
+    }))
 }
 
 /// The always-present `saves` layer, from the game's `[saves]` section.

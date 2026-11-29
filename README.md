@@ -120,6 +120,9 @@ stdgames session end           # stops clients with stop_after = "session"
 - At logout, `examples/session/stdgames-clients.service` runs
   `client stop --all`, so `[persist]` files are saved one last time. They are
   also saved every `interval` seconds, and when the launcher gets SIGTERM.
+- Epic games: `needs` Legendary through the windows runner's `epic` mode.
+  Log in once with `stdgames client start legendary` in a terminal; the game
+  sets its Epic app name: `[modes.epic] layers = [{ id = "epic", params = { app = "..." } }]`.
 - `[persist]` stores hold logins: they are `0700`/`0600`, and live outside the
   save profiles, so `saves export` never includes them.
 

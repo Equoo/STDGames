@@ -23,3 +23,11 @@ layers = [
 layers = [
 	{ id = "steamapi-onlinefix", params = { overlay_dir = "${launcher.cwd}/examples/spacewar/onlinefix/" } },
 ]
+
+# Epic Games: login args from Legendary (clients/legendary.toml). The game's
+# own `epic` mode sets `app`, its Epic app name (`legendary list`).
+[modes.epic]
+layers = [
+	{ id = "epic", params = { legendary = "${storage.scratch}/clients/legendary/legendary", config_dir = "${storage.scratch}/clients/legendary/config" } },
+]
+needs = ["legendary"]
