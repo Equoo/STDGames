@@ -36,6 +36,8 @@ pub struct SavesLayer {
     pub profile: ProfileName,
     /// Save locations in Ludusavi syntax: manifest rules, then `[saves] paths`.
     pub rules: Vec<String>,
+    /// `(path, lower)`: `lower` read-only under `path`, writes in `path`.
+    pub overlays: Vec<(PathBuf, PathBuf)>,
     /// Shown as a preflight warning (e.g. no manifest index yet).
     pub notice: Option<String>,
     /// Steam Cloud sync; `None` until it is implemented.
@@ -161,8 +163,15 @@ impl SavesLayer {
 
     /// Creates the profile's dirs and the mount points.
     fn create_dirs(&self, root: &Root, binds: &[SaveBind]) -> Result<(), SavesError> {
-        for dir in [&root.upper, &root.work] {
-            std::fs::create_dir_all(dir).map_err(SavesError::io("creating", dir))?;
+        let overlay_dirs = self
+            .overlays
+            .iter()
+            .flat_map(|(path, _)| [path.clone(), overlay_work(path)]);
+        for dir in [root.upper.clone(), root.work.clone()]
+            .into_iter()
+            .chain(overlay_dirs)
+        {
+            std::fs::create_dir_all(&dir).map_err(SavesError::io("creating", &dir))?;
         }
         for bind in binds {
             let stored = self.saves.path_dir(&self.profile, &bind.store_rel);
@@ -202,6 +211,14 @@ impl SavesLayer {
         }
         Ok(())
     }
+}
+
+/// `<parent>/.<name>.work`: next to `path`, on the same filesystem.
+fn overlay_work(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map_or_else(Default::default, |n| n.to_string_lossy());
+    path.with_file_name(format!(".{name}.work"))
 }
 
 /// Holds the profile lock while the game runs, then pushes to the cloud.
@@ -259,6 +276,24 @@ impl Layer for SavesLayer {
                     work: root.work.clone(),
                 },
                 purpose: BindPurpose(format!("saves-root ({})", self.profile)),
+            });
+        }
+        for (path, lower) in self.overlays.iter().filter(|(_, l)| l.is_dir()) {
+            needs.push(Binding {
+                source: PathValue::Host(path.clone()),
+                mode: BindMode::Overlay {
+                    upper: path.clone(),
+                    work: overlay_work(path),
+                },
+                purpose: BindPurpose("overlay".to_string()),
+            });
+            needs.push(Binding {
+                source: PathValue::Translated {
+                    host: lower.clone(),
+                    guest: path.clone(),
+                },
+                mode: BindMode::OverlayLower,
+                purpose: BindPurpose("overlay".to_string()),
             });
         }
         for bind in self.binds(ctx, &root) {

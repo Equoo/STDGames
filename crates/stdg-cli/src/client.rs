@@ -66,12 +66,16 @@ impl Client {
 
     /// The client's processes, by `argv[0]` prefix.
     fn pids(&self) -> Vec<u32> {
-        self.config
+        let mut pids: Vec<u32> = self
+            .config
             .running
             .process
-            .as_deref()
-            .map(processes_under)
-            .unwrap_or_default()
+            .iter()
+            .flat_map(|p| processes_under(p))
+            .collect();
+        pids.sort_unstable();
+        pids.dedup();
+        pids
     }
 
     /// The background launcher started by `client start`, while it lives.
@@ -84,17 +88,35 @@ impl Client {
         alive(pid).then_some(pid)
     }
 
-    fn running(&self) -> bool {
-        match self.config.running.process {
-            Some(_) => !self.pids().is_empty(),
-            None => self.launcher().is_some(),
+    /// Started by this launcher.
+    fn own(&self) -> bool {
+        if self.config.running.process.is_empty() {
+            self.launcher().is_some()
+        } else {
+            !self.pids().is_empty()
         }
+    }
+
+    /// Started some other way: by hand, by another script.
+    fn external(&self) -> bool {
+        !self.own()
+            && self.launcher().is_none()
+            && self
+                .config
+                .running
+                .name
+                .as_deref()
+                .is_some_and(|name| !processes_named(name).is_empty())
+    }
+
+    fn running(&self) -> bool {
+        self.own() || self.external()
     }
 
     fn ready(&self) -> bool {
         let ready = &self.config.ready;
-        if !self.running() {
-            return false;
+        if !self.own() {
+            return self.external();
         }
         let file_ok = ready.file.as_ref().is_none_or(|f| Path::new(f).exists());
         let command_ok = ready.command.as_ref().is_none_or(|cmd| {
@@ -113,6 +135,22 @@ impl Client {
 
     fn file(&self, ext: &str) -> PathBuf {
         state_dir().join(format!("{}.{ext}", self.id))
+    }
+
+    /// Held while checking and starting; the child does not inherit it.
+    fn lock(&self) -> anyhow::Result<std::fs::File> {
+        let dir = state_dir();
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        let path = self.file("lock");
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("opening {}", path.display()))?;
+        file.lock()
+            .with_context(|| format!("locking {}", path.display()))?;
+        Ok(file)
     }
 
     fn spawn(&self) -> anyhow::Result<Child> {
@@ -139,18 +177,26 @@ impl Client {
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn ensure(id: &str, mode: &str) -> anyhow::Result<()> {
     let client = Client::load(id, mode)?;
+    if client.external() {
+        println!("client {id}: ready (started outside stdgames)");
+        return Ok(());
+    }
     if client.ready() {
         println!("client {id}: ready");
         return Ok(());
     }
-    let mut child = if client.running() || client.launcher().is_some() {
-        None
-    } else {
-        println!(
-            "client {id}: starting (log: {})",
-            client.file("log").display()
-        );
-        Some(client.spawn()?)
+    let mut child = {
+        // Two launches at once start one client.
+        let _lock = client.lock()?;
+        if client.running() || client.launcher().is_some() {
+            None
+        } else {
+            println!(
+                "client {id}: starting (log: {})",
+                client.file("log").display()
+            );
+            Some(client.spawn()?)
+        }
     };
     let timeout = Duration::from_secs(client.config.ready.timeout);
     println!(
@@ -187,8 +233,12 @@ pub(crate) fn ensure(id: &str, mode: &str) -> anyhow::Result<()> {
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 fn stop(id: &str, mode: &str) -> anyhow::Result<()> {
     let client = Client::load(id, mode)?;
-    if client.config.running.process.is_none() {
+    if client.config.running.process.is_empty() {
         bail!("`{id}` has no [client] running.process to find its processes");
+    }
+    if client.external() {
+        println!("client {id}: started outside stdgames, left running");
+        return Ok(());
     }
     let pids = client.pids();
     if pids.is_empty() && client.launcher().is_none() {
@@ -220,6 +270,7 @@ fn status(id: Option<String>, mode: &str) {
             continue;
         };
         let state = match (client.running(), client.ready()) {
+            _ if client.external() => "ready (started outside stdgames)",
             (true, true) => "ready",
             (true, false) => "starting",
             (false, _) if client.launcher().is_some() => "starting",
@@ -307,6 +358,24 @@ fn processes_under(prefix: &str) -> Vec<u32> {
     pids
 }
 
+/// This user's processes named `name` (`/proc/PID/comm`).
+fn processes_named(name: &str) -> Vec<u32> {
+    let me = uid();
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+            if e.metadata().ok()?.uid() != me || !alive(pid) {
+                return None;
+            }
+            let comm = std::fs::read_to_string(e.path().join("comm")).ok()?;
+            (comm.trim_end() == name).then_some(pid)
+        })
+        .collect()
+}
+
 /// Exists and is not a zombie.
 fn alive(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
@@ -343,6 +412,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn two_launches_at_once_start_the_client_once() {
+        let client = Client {
+            id: format!("lock-test-{}", std::process::id()),
+            mode: DEFAULT_MODE.to_string(),
+            config: ClientConfig {
+                running: stdg_core::RunningCheck::default(),
+                ready: stdg_core::ReadyCheck::default(),
+                stop_timeout: 1,
+            },
+        };
+        let started = std::sync::atomic::AtomicU32::new(0);
+        let marker = client.file("started");
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    let _lock = client.lock().expect("lock");
+                    if !marker.exists() {
+                        std::thread::sleep(Duration::from_millis(100));
+                        std::fs::write(&marker, "").expect("write");
+                        started.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        let _ = std::fs::remove_file(&marker);
+        let _ = std::fs::remove_file(client.file("lock"));
+        assert_eq!(started.into_inner(), 1);
+    }
+
+    #[test]
     fn needs_default_to_the_default_mode() {
         assert_eq!(parse_need("steam"), ("steam", "default"));
         assert_eq!(parse_need("retroarch:snes"), ("retroarch", "snes"));
@@ -354,6 +453,8 @@ mod tests {
         let argv0 = std::env::args().next().expect("argv0");
         assert!(alive(me));
         assert!(processes_under(&argv0).contains(&me));
+        let comm = std::fs::read_to_string("/proc/self/comm").expect("comm");
+        assert!(processes_named(comm.trim_end()).contains(&me));
         assert_eq!(processes_under("/nonexistent/prefix/"), Vec::<u32>::new());
     }
 }

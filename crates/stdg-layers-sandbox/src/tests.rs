@@ -515,3 +515,30 @@ fn existing_host_dirs_are_bound_whole() {
     );
     assert!(!args.iter().any(|a| a == "/nonexistent-host-dir"));
 }
+
+#[test]
+fn a_dir_overlaid_on_itself_is_only_the_upper() {
+    let mut ctx = test_ctx(PathBuf::from("/games/g"));
+    ctx.bindings.push(Binding {
+        source: PathValue::Host(PathBuf::from("/s/Steam")),
+        mode: BindMode::Overlay {
+            upper: PathBuf::from("/s/Steam"),
+            work: PathBuf::from("/s/.Steam.work"),
+        },
+        purpose: BindPurpose("overlay".to_string()),
+    });
+    ctx.bindings.push(Binding {
+        source: PathValue::Translated {
+            host: PathBuf::from("/shared/Steam"),
+            guest: PathBuf::from("/s/Steam"),
+        },
+        mode: BindMode::OverlayLower,
+        purpose: BindPurpose("overlay".to_string()),
+    });
+    let args = wrap_args(&ctx).expect("wrap ok").join(" ");
+    assert!(
+        args.contains("--overlay-src /shared/Steam --overlay /s/Steam /s/.Steam.work /s/Steam"),
+        "{args}"
+    );
+    assert!(!args.contains("--overlay-src /s/Steam"), "{args}");
+}

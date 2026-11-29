@@ -305,6 +305,12 @@ fn saves_layer(c: &ResolvedConfig) -> LayerResult {
         os,
         saves,
         root_store,
+        overlays: c
+            .saves
+            .overlays
+            .iter()
+            .map(|o| (PathBuf::from(&o.path), PathBuf::from(&o.lower)))
+            .collect(),
         profile,
         rules,
         notice,

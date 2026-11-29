@@ -349,6 +349,7 @@ fn layer(store: &Path, profile: &str, rules: &[&str]) -> SavesLayer {
         os: Os::Windows,
         saves: GameSaves::new(store, "game").expect("valid game"),
         root_store: None,
+        overlays: Vec::new(),
         profile: name(profile),
         rules: rules.iter().map(|r| (*r).to_string()).collect(),
         notice: None,
@@ -632,4 +633,36 @@ fn live_prepare_seeds_game_dir_saves_and_makes_the_mount_point_in_scratch() {
             .is_file()
     );
     assert!(scratch.path().join("game/main/root/Saves").is_dir());
+}
+
+#[test]
+fn overlays_need_their_lower_and_write_to_their_own_path() {
+    let (store, shared) = (
+        tempfile::tempdir().expect("tmp"),
+        tempfile::tempdir().expect("tmp"),
+    );
+    let cx = ctx(Path::new("/games/game"), RunKind::DryRun);
+    let mut l = layer(store.path(), "main", &[]);
+    l.overlays = vec![
+        (PathBuf::from("/s/Steam"), shared.path().to_path_buf()),
+        (
+            PathBuf::from("/s/Other"),
+            PathBuf::from("/nonexistent-lower"),
+        ),
+    ];
+    let needs = l.container_needs(&cx);
+    assert_eq!(
+        needs.len(),
+        3,
+        "root overlay, then one overlay and its lower"
+    );
+    assert_eq!(
+        needs[1].mode,
+        BindMode::Overlay {
+            upper: PathBuf::from("/s/Steam"),
+            work: PathBuf::from("/s/.Steam.work"),
+        }
+    );
+    assert_eq!(needs[2].source.host(), shared.path());
+    assert_eq!(needs[2].mode, BindMode::OverlayLower);
 }

@@ -17,12 +17,29 @@ pub struct ClientConfig {
     pub stop_timeout: u64,
 }
 
-/// A process belongs to the client when its `argv[0]` starts with `process`.
+/// A process belongs to the client when its `argv[0]` starts with one of `process`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunningCheck {
-    /// Path prefix of the client's programs.
-    pub process: Option<String>,
+    /// Path prefixes of the programs of the client this launcher starts.
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub process: Vec<String>,
+    /// Process name (`/proc/PID/comm`) of the client started any other way;
+    /// such a client counts as ready and is never stopped.
+    pub name: Option<String>,
+}
+
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(s) => vec![s],
+        OneOrMany::Many(v) => v,
+    })
 }
 
 /// Polled until it holds or `timeout` seconds pass.

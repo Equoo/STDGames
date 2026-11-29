@@ -172,6 +172,16 @@ pub(crate) fn expand_config<'a>(
         Some(dir) => Some(expand_at(dir, &vars, "saves.root_store")?),
         None => storage("scratch").ok().map(|s| format!("{s}/saves")),
     };
+    let mut overlays = Vec::new();
+    for mut overlay in std::mem::take(&mut config.saves.overlays) {
+        overlay.path = expand_at(&overlay.path, &vars, "saves.overlays")?;
+        // Optional: e.g. no shared storage on this machine.
+        if let Ok(lower) = expand(&overlay.lower, &vars) {
+            overlay.lower = lower;
+            overlays.push(overlay);
+        }
+    }
+    config.saves.overlays = overlays;
     for path in &mut config.saves.paths {
         *path = expand_at(path, &vars, "saves.paths")?;
     }
@@ -179,9 +189,11 @@ pub(crate) fn expand_config<'a>(
         *need = expand_at(need, &vars, "needs")?;
     }
     if let Some(client) = &mut config.client {
-        for text in [&mut client.running.process, &mut client.ready.file]
-            .into_iter()
-            .flatten()
+        for text in client
+            .running
+            .process
+            .iter_mut()
+            .chain(client.ready.file.as_mut())
         {
             *text = expand_at(text, &vars, "client")?;
         }
@@ -380,7 +392,8 @@ mod tests {
             needs: vec!["${game.id}-client".to_string()],
             client: Some(stdg_core::ClientConfig {
                 running: stdg_core::RunningCheck {
-                    process: Some("${storage.scratch}/steam/".to_string()),
+                    process: vec!["${storage.scratch}/steam/".to_string()],
+                    name: None,
                 },
                 ready: stdg_core::ReadyCheck {
                     file: Some("${storage.scratch}/ready".to_string()),
@@ -412,7 +425,7 @@ mod tests {
         assert_eq!(config.saves.root_store.as_deref(), Some("/goinfre/u/saves"));
         assert_eq!(config.needs, vec!["repo-client"]);
         let client = config.client.as_ref().expect("client");
-        assert_eq!(client.running.process.as_deref(), Some("/goinfre/u/steam/"));
+        assert_eq!(client.running.process, vec!["/goinfre/u/steam/"]);
         assert_eq!(client.ready.file.as_deref(), Some("/goinfre/u/ready"));
         assert_eq!(
             client.ready.command,

@@ -422,9 +422,12 @@ fn overlay_mounts(bindings: &[Binding]) -> Result<Vec<OverlayMount>, String> {
     Ok(mounts)
 }
 
-/// Mounts the overlay: `dest` itself at the bottom, then its lowers, writes to `upper`.
+/// Mounts the overlay: `dest` itself at the bottom (unless it is `upper`), then its lowers.
 fn push_overlay(spec: &mut CommandSpec, overlay: &OverlayMount) {
-    for lower in std::iter::once(&overlay.dest).chain(&overlay.lowers) {
+    // A dir mounted over itself as the upper cannot also be a lower.
+    let dest_is_upper = matches!(&overlay.upper, Some((upper, _)) if *upper == overlay.dest);
+    let dest = std::iter::once(&overlay.dest).filter(|_| !dest_is_upper);
+    for lower in dest.chain(&overlay.lowers) {
         spec.push_arg_literal("--overlay-src");
         spec.push_arg_path(PathValue::Host(lower.clone()));
     }

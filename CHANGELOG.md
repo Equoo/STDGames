@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[saves] overlays`: a read-only `lower` (e.g. a prebuilt install on shared
+  storage) shown under a writable dir that keeps every write, as the host sees
+  it; skipped when `lower` is missing. `scripts/publish-steam.sh` copies an
+  up-to-date Steam, without logins, user data or games, to
+  `/sgoinfre/stdgames/clients/steam`; `examples/clients/steam.toml` uses it,
+  so a new machine starts Steam in seconds instead of a 3 GB download.
+  `frozen` mode skips Steam's update check.
+- `[client] running.name`: a client started any other way (by hand, by a
+  script) is found by its process name, used as ready and never stopped;
+  `name = "steam"` in the Steam example. `running.process` takes a list.
 - `[saves] root_store`: game-dir writes (caches, logs) go to
   `${storage.scratch}/saves` by default; `<base>/...` save rules are bound
   from the profile, seeded from the game dir. They stay in the profile when a
@@ -92,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Two launches at once no longer both start a client: a lock covers the
+  check and the start.
 - Proton/Wine games: the Steam client's `steamapps/shadercache` is writable in
   the game container, so Mesa's shader cache works there.
 - `steamapi-native` finds `steamclient.so` in the running client's `.steam`

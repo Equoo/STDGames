@@ -39,9 +39,9 @@ pub use capability::{Capability, CapabilitySet};
 pub use catalog::{LayerCatalog, RunnerCatalog};
 pub use command::{ArgValue, CommandSpec, EnvValue, PathListSeparator};
 pub use config::{
-    ClientConfig, FileSetting, GameDir, HostMatch, IniSetting, JsonSetting, PartialGameConfig,
-    PartialModeConfig, PersistConfig, ReadyCheck, RegistrySetting, ResolvedConfig, RunningCheck,
-    SavesConfig, SettingsPreset,
+    ClientConfig, FileSetting, GameDir, HostMatch, IniSetting, JsonSetting, Overlay,
+    PartialGameConfig, PartialModeConfig, PersistConfig, ReadyCheck, RegistrySetting,
+    ResolvedConfig, RunningCheck, SavesConfig, SettingsPreset,
 };
 pub use ctx::{LaunchCtx, RunKind, SessionInfo, WinePrefix};
 pub use error::{ConfigError, CoreError, Diagnostic, Result, Severity};

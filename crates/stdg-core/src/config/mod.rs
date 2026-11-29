@@ -9,7 +9,7 @@ mod settings;
 pub use client::{ClientConfig, PersistConfig, ReadyCheck, RunningCheck};
 pub use raw::{PartialGameConfig, PartialModeConfig};
 pub use resolved::ResolvedConfig;
-pub use saves::{GameDir, SavesConfig};
+pub use saves::{GameDir, Overlay, SavesConfig};
 pub use settings::{
     FileSetting, HostMatch, IniSetting, JsonSetting, RegistrySetting, SettingsPreset,
 };
