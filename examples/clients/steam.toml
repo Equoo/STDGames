@@ -20,10 +20,11 @@ game_dir = "direct"
 
 [client]
 running = { process = "${game.root}/home/.local/share/Steam/" }
-# Ready once logged in: every connection_log.txt line starts with the state,
-# e.g. `[2026-11-29 03:13:21] [Logged On, 4, 7] ...`. Long timeout for the first login.
+# Ready once logged in: the last state line of connection_log.txt, e.g.
+# `[2026-11-29 03:13:21] [Logged On, 4, 7] ...`, says Logged On (other lines
+# carry no state). Long timeout for the first login.
 ready = { command = [
-	"sh", "-c", 'grep "^\[" "$$0" | tail -n 1 | grep -qF "] [Logged On,"',
+	"sh", "-c", 'grep -E "^\[[^]]*\] \[[A-Za-z ]+, [0-9]+, [0-9]+\]" "$$0" | tail -n 1 | grep -qF "] [Logged On,"',
 	"${game.root}/home/.local/share/Steam/logs/connection_log.txt",
 ], timeout = 600 }
 
