@@ -319,3 +319,37 @@ fn steam_install_comes_from_the_running_exe_path() {
     );
     assert_eq!(crate::steam_install_of(&tmp.path().join("bin/steam")), None);
 }
+
+#[test]
+fn a_real_steam_client_gets_a_writable_shader_cache_on_top() {
+    let ctx = test_ctx();
+    let layer = |client: Option<&str>, stub: Option<&str>| ProtonLayer {
+        version: None,
+        proton_path: PathBuf::from("/opt/protons/p"),
+        prefix_path: PathBuf::from("/opt/prefixes/p"),
+        steam_client_path: client.map(PathBuf::from),
+        steam_stub_dir: stub.map(PathBuf::from),
+    };
+    let needs = layer(Some("/opt/steam/Steam"), None).container_needs(&ctx);
+    let client = needs
+        .iter()
+        .position(|b| b.purpose.0 == "steam-client")
+        .expect("client bound");
+    let cache = needs
+        .iter()
+        .position(|b| b.purpose.0 == "steam-shadercache")
+        .expect("cache bound");
+    assert!(cache > client, "bound after the read-only client");
+    assert_eq!(needs[client].mode, stdg_core::BindMode::ReadOnly);
+    assert_eq!(needs[cache].mode, stdg_core::BindMode::ReadWrite);
+    assert_eq!(
+        needs[cache].source.host(),
+        Path::new("/opt/steam/Steam/steamapps/shadercache")
+    );
+
+    // A stub (no Steam running) has no shader cache, as long as no client is found.
+    if find_steam_client_install().is_none() {
+        let needs = layer(None, Some("/tmp/stub")).container_needs(&ctx);
+        assert!(!needs.iter().any(|b| b.purpose.0 == "steam-shadercache"));
+    }
+}

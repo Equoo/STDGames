@@ -71,6 +71,14 @@ enum SteamClient {
 }
 
 impl SteamClient {
+    /// `steamapps/shadercache` of a real client; a stub has none.
+    fn shader_cache(&self) -> Option<PathBuf> {
+        match self {
+            Self::Real(path) => Some(path.join("steamapps/shadercache")),
+            Self::Stub(_) => None,
+        }
+    }
+
     fn resolve(configured: Option<&Path>, stub: Option<&Path>) -> Option<Self> {
         configured
             .map(Path::to_path_buf)
@@ -131,7 +139,7 @@ fn steam_install_of(exe: &Path) -> Option<PathBuf> {
 fn container_needs_for(
     entry_point: &Path,
     prefix_path: &Path,
-    steam_client_path: Option<&Path>,
+    steam_client: Option<&SteamClient>,
     purpose_prefix: &str,
 ) -> Vec<Binding> {
     let mut needs = vec![
@@ -146,11 +154,19 @@ fn container_needs_for(
             purpose: BindPurpose(format!("{purpose_prefix}-prefix")),
         },
     ];
-    if let Some(steam_client_path) = steam_client_path {
+    if let Some(client) = steam_client {
         needs.push(Binding {
-            source: PathValue::Host(steam_client_path.to_path_buf()),
+            source: PathValue::Host(client.path().to_path_buf()),
             mode: BindMode::ReadOnly,
             purpose: BindPurpose("steam-client".to_string()),
+        });
+    }
+    // Steam points the game's Mesa cache there; bound after, so it lands on top.
+    if let Some(cache) = steam_client.and_then(SteamClient::shader_cache) {
+        needs.push(Binding {
+            source: PathValue::Host(cache),
+            mode: BindMode::ReadWrite,
+            purpose: BindPurpose("steam-shadercache".to_string()),
         });
     }
     needs
@@ -175,11 +191,13 @@ fn prepare_prefix(
     if ctx.is_dry_run() {
         return Ok(Box::new(NoCleanupGuard));
     }
-    let mut dirs = vec![prefix_path];
-    if let Some(SteamClient::Stub(stub)) = steam_client {
-        dirs.push(stub);
+    let mut dirs = vec![prefix_path.to_path_buf()];
+    match steam_client {
+        Some(SteamClient::Stub(stub)) => dirs.push(stub.clone()),
+        Some(real) => dirs.extend(real.shader_cache()),
+        None => {}
     }
-    for dir in dirs {
+    for dir in &dirs {
         std::fs::create_dir_all(dir).map_err(|e| CoreError::LayerFailure {
             layer: LayerId(layer_id.to_string()),
             reason: format!("could not create {}: {e}", dir.display()),
@@ -233,7 +251,7 @@ impl Layer for ProtonLayer {
         container_needs_for(
             &self.proton_path,
             &self.prefix_path,
-            self.steam_client().as_ref().map(SteamClient::path),
+            self.steam_client().as_ref(),
             "proton",
         )
     }
@@ -306,7 +324,7 @@ impl Layer for WineLayer {
         container_needs_for(
             &self.wine_path,
             &self.prefix_path,
-            self.steam_client().as_ref().map(SteamClient::path),
+            self.steam_client().as_ref(),
             "wine",
         )
     }

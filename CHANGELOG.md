@@ -71,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Proton/Wine games: the Steam client's `steamapps/shadercache` is writable in
+  the game container, so Mesa's shader cache works there.
+- `steamapi-native` finds `steamclient.so` in the running client's `.steam`
+  (e.g. a client in scratch space) and no longer warns.
 - Save and settings paths of Windows games match the prefix's dirs ignoring
   case, like Wine (`semiwork/Repo` binds over `semiwork/REPO`); the default
   profile also adopts saves when its dir exists but is empty.

@@ -91,10 +91,13 @@ impl Layer for SteamApiNativeLayer {
 
 fn likely_steamclient_locations() -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = Path::new(&home);
-        paths.push(home.join(".steam/steam/linux64/steamclient.so"));
-        paths.push(home.join(".steam/steam/ubuntu12_64/steamclient.so"));
+    // The running client's `.steam` first: it may live outside `~` (a client in scratch).
+    let config_dirs = running_steam_config_dir()
+        .into_iter()
+        .chain(std::env::var_os("HOME").map(|h| Path::new(&h).join(".steam")));
+    for dir in config_dirs {
+        paths.push(dir.join("steam/linux64/steamclient.so"));
+        paths.push(dir.join("steam/ubuntu12_64/steamclient.so"));
     }
     paths.push(PathBuf::from("/usr/lib/steam/steamclient.so"));
     paths
