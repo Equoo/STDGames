@@ -401,6 +401,7 @@ mod tests {
                     timeout: 1,
                 },
                 stop_timeout: 1,
+                stop_after: stdg_core::StopAfter::Never,
             }),
             persist: Some(stdg_core::PersistConfig {
                 dir: "${storage.scratch}/home".to_string(),

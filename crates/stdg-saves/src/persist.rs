@@ -3,6 +3,7 @@
 //! Copies, not binds: programs replace their files by renaming, which a
 //! bind-mounted file cannot take.
 
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use crate::SavesError;
@@ -22,6 +23,10 @@ pub fn restore(store: &Path, dir: &Path) -> Result<(), SavesError> {
 /// Each file is written next to its target and renamed over it, so a copy cut
 /// short never leaves a broken file in the store.
 pub fn snapshot(dir: &Path, paths: &[String], store: &Path) -> Result<usize, SavesError> {
+    // Logins: readable by this user only, also when made by an older version.
+    private_dir(store)?;
+    std::fs::set_permissions(store, std::fs::Permissions::from_mode(0o700))
+        .map_err(SavesError::io("protecting", store))?;
     let mut count = 0;
     for pattern in paths {
         for rel in matches(dir, pattern)? {
@@ -115,7 +120,7 @@ fn files_below(dir: &Path) -> Result<Vec<PathBuf>, SavesError> {
 
 fn copy_atomic(from: &Path, to: &Path) -> Result<(), SavesError> {
     if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent).map_err(SavesError::io("creating", parent))?;
+        private_dir(parent)?;
     }
     let tmp = to.with_file_name(format!(
         ".{}.stdg-tmp",
@@ -124,7 +129,18 @@ fn copy_atomic(from: &Path, to: &Path) -> Result<(), SavesError> {
             .unwrap_or_default()
     ));
     std::fs::copy(from, &tmp).map_err(SavesError::io("copying", from))?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+        .map_err(SavesError::io("protecting", &tmp))?;
     std::fs::rename(&tmp, to).map_err(SavesError::io("writing", to))
+}
+
+/// Creates `dir` and missing parents as `0700`.
+fn private_dir(dir: &Path) -> Result<(), SavesError> {
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(SavesError::io("creating", dir))
 }
 
 #[cfg(test)]
@@ -166,6 +182,10 @@ mod tests {
         ]
         .map(String::from);
         assert_eq!(snapshot(home, &paths, store.path()).expect("snapshot"), 4);
+        let mode = |p: &Path| std::fs::metadata(p).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode(store.path()), 0o700);
+        assert_eq!(mode(&store.path().join("Steam/config")), 0o700);
+        assert_eq!(mode(&store.path().join("Steam/local.vdf")), 0o600);
         assert!(!store.path().join("Steam/config/htmlcache").exists());
         assert!(!store.path().join("Steam/userdata/7/760").exists());
 

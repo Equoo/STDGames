@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[client] stop_after = "session"` and `stdgames session end`: stop such
+  clients when a player leaves (default `never`). `client stop --all` stops
+  every client stdgames started; `examples/session/stdgames-clients.service`
+  runs it at logout.
 - `[saves] overlays`: a read-only `lower` (e.g. a prebuilt install on shared
   storage) shown under a writable dir that keeps every write, as the host sees
   it; skipped when `lower` is missing. `scripts/publish-steam.sh` copies an
@@ -102,6 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SIGTERM, SIGINT and SIGHUP are passed to the game instead of ending the
+  launcher, so it still saves `[persist]` files and cleans up (logout,
+  `kill`). A wrapper killed before writing its status file reports its own
+  status, not 127.
+- `[persist]` stores are `0700` and their files `0600`; a store inside the
+  save profiles is refused, so `saves export` never carries logins.
 - Two launches at once no longer both start a client: a lock covers the
   check and the start.
 - Proton/Wine games: the Steam client's `steamapps/shadercache` is writable in

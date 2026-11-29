@@ -31,6 +31,16 @@ impl Persist {
                 .join("stdgames/persist")
                 .join(&config.game_id.0),
         };
+        if let Ok(saves) = crate::registry::saves_store()
+            && store.starts_with(&saves)
+        {
+            // `saves export` archives would carry the logins.
+            anyhow::bail!(
+                "persist store {} is inside the save profiles ({})",
+                store.display(),
+                saves.display()
+            );
+        }
         Ok(Some(Self {
             dir: PathBuf::from(&p.dir),
             store,

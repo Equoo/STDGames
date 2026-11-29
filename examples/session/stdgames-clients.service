@@ -1,0 +1,21 @@
+# Stops the clients stdgames started (Steam...) when the user session ends, so
+# their last login state is saved. Install:
+#   cp stdgames-clients.service ~/.config/systemd/user/
+#   (edit LAUNCHER below)
+#   systemctl --user daemon-reload && systemctl --user enable --now stdgames-clients
+# Without systemd, add the ExecStop line to ~/.bash_logout instead.
+[Unit]
+Description=Stop stdgames clients at logout
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The launcher dir: configs are looked up from there.
+Environment=LAUNCHER=%h/stdgames/launcher
+WorkingDirectory=%h/stdgames/launcher
+ExecStart=/bin/true
+ExecStop=/bin/sh -c 'cd "$LAUNCHER" && exec ./target/release/stdgames client stop --all'
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

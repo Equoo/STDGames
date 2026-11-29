@@ -103,6 +103,26 @@ cargo run -p stdg-cli -- run --game repo --mode steam --profile shared
 
 Steam Cloud files (`<root>/userdata/...` in the manifest) are not synced yet.
 
+### Clients (stores, emulators)
+
+A config with a `[client]` section (`examples/clients/steam.toml`) is a client:
+a program games need running first (`needs = ["steam"]`).
+
+```sh
+stdgames client start steam    # in the background, waits until ready
+stdgames client status
+stdgames client stop steam     # or --all: every client stdgames started
+stdgames session end           # stops clients with stop_after = "session"
+```
+
+- `stop_after = "never"` (default) keeps a client running across players;
+  `"session"` stops it at `stdgames session end` (café kiosk script).
+- At logout, `examples/session/stdgames-clients.service` runs
+  `client stop --all`, so `[persist]` files are saved one last time. They are
+  also saved every `interval` seconds, and when the launcher gets SIGTERM.
+- `[persist]` stores hold logins: they are `0700`/`0600`, and live outside the
+  save profiles, so `saves export` never includes them.
+
 ### Variables in config strings
 
 Every string (`root`, `executable`, `args`, `env`, `command_prefix`, layer

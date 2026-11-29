@@ -15,6 +15,20 @@ pub struct ClientConfig {
     /// Seconds between SIGTERM and SIGKILL on `client stop`.
     #[serde(default = "default_stop_timeout")]
     pub stop_timeout: u64,
+    /// When the launcher stops it on its own.
+    #[serde(default)]
+    pub stop_after: StopAfter,
+}
+
+/// When a client is stopped without a `client stop`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StopAfter {
+    /// Keeps running until stopped by hand or at logout.
+    #[default]
+    Never,
+    /// Stopped by `stdgames session end`, e.g. when a player leaves.
+    Session,
 }
 
 /// A process belongs to the client when its `argv[0]` starts with one of `process`.

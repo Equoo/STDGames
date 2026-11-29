@@ -87,6 +87,17 @@ enum Command {
     },
     /// Where each `[storage.NAME]` is and how much stdgames uses there.
     Storage,
+    /// A player's session (café kiosk, logout hook).
+    Session {
+        #[command(subcommand)]
+        command: SessionCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum SessionCommand {
+    /// Stop the clients with `stop_after = "session"`, saving their `persist` files.
+    End,
 }
 
 fn main() -> ExitCode {
@@ -127,6 +138,9 @@ fn main() -> ExitCode {
         Command::Settings { command } => settings::run(command).map(|()| ExitCode::SUCCESS),
         Command::Client { command } => client::run(command).map(|()| ExitCode::SUCCESS),
         Command::Storage => storage::run().map(|()| ExitCode::SUCCESS),
+        Command::Session {
+            command: SessionCommand::End,
+        } => client::session_end().map(|()| ExitCode::SUCCESS),
     };
 
     result.unwrap_or_else(|e| {

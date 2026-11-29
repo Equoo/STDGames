@@ -30,7 +30,11 @@ pub(crate) enum ClientCommand {
     /// Ask a running client to quit, then kill it after `stop_timeout`.
     Stop {
         /// Client id.
-        id: String,
+        #[arg(required_unless_present = "all")]
+        id: Option<String>,
+        /// Every client this launcher started, e.g. at logout.
+        #[arg(long, conflicts_with = "id")]
+        all: bool,
         #[arg(long, default_value = DEFAULT_MODE)]
         mode: String,
     },
@@ -295,11 +299,42 @@ pub(crate) fn run(command: ClientCommand) -> anyhow::Result<()> {
             foreground: true,
         } => crate::run::run(&id, &mode, None, crate::run::Program::Game).map(|_| ()),
         ClientCommand::Start { id, mode, .. } => ensure(&id, &mode),
-        ClientCommand::Stop { id, mode } => stop(&id, &mode),
+        ClientCommand::Stop {
+            id: Some(id), mode, ..
+        } => stop(&id, &mode),
+        ClientCommand::Stop { id: None, .. } => stop_where(|_| true),
         ClientCommand::Status { id, mode } => {
             status(id, &mode);
             Ok(())
         }
+    }
+}
+
+/// `stdgames session end`: stops the clients with `stop_after = "session"`.
+pub(crate) fn session_end() -> anyhow::Result<()> {
+    stop_where(|c| c.stop_after == stdg_core::StopAfter::Session)
+}
+
+/// Stops each running client this launcher started whose config passes `keep`.
+fn stop_where(keep: impl Fn(&ClientConfig) -> bool) -> anyhow::Result<()> {
+    let mut failed = Vec::new();
+    for id in known_clients() {
+        let Ok(client) = Client::load(&id, DEFAULT_MODE) else {
+            continue;
+        };
+        let started = client.own() || client.launcher().is_some();
+        if started
+            && keep(&client.config)
+            && let Err(e) = stop(&id, DEFAULT_MODE)
+        {
+            tracing::error!("stopping {id}: {e:#}");
+            failed.push(id);
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        bail!("could not stop: {}", failed.join(", "))
     }
 }
 
@@ -420,6 +455,7 @@ mod tests {
                 running: stdg_core::RunningCheck::default(),
                 ready: stdg_core::ReadyCheck::default(),
                 stop_timeout: 1,
+                stop_after: stdg_core::StopAfter::Never,
             },
         };
         let started = std::sync::atomic::AtomicU32::new(0);

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::os::unix::process::ExitStatusExt as _;
 use std::path::PathBuf;
 
 use stdg_core::{
@@ -235,6 +236,17 @@ fn missing_status_file_means_the_command_never_ran() {
     spec.status_file = Some(dir.path().join("status"));
     let status = crate::spawn_and_wait(&spec, &[]).expect("runs");
     assert_eq!(status.code(), Some(127));
+}
+
+#[test]
+fn a_failing_wrapper_without_status_file_keeps_its_own_status() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut spec = CommandSpec::new(PathValue::Host(PathBuf::from("/bin/sh")));
+    spec.push_arg_literal("-c");
+    spec.push_arg_literal("kill -TERM $$");
+    spec.status_file = Some(dir.path().join("status"));
+    let status = crate::spawn_and_wait(&spec, &[]).expect("runs");
+    assert_eq!(status.signal(), Some(15));
 }
 
 #[test]
