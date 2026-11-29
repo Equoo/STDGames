@@ -167,6 +167,11 @@ pub(crate) fn expand_config<'a>(
     for (key, value) in &mut config.env {
         *value = expand_at(value, &vars, format!("env {key}"))?;
     }
+    config.saves.root_store = match config.saves.root_store.as_deref() {
+        Some("profile") => None,
+        Some(dir) => Some(expand_at(dir, &vars, "saves.root_store")?),
+        None => storage("scratch").ok().map(|s| format!("{s}/saves")),
+    };
     for path in &mut config.saves.paths {
         *path = expand_at(path, &vars, "saves.paths")?;
     }
@@ -404,6 +409,7 @@ mod tests {
         assert_eq!(config.command_prefix, vec!["/home/u/bin/wrap"]);
         assert_eq!(config.env["SAVE"], "/srv/games/repo/save");
         assert_eq!(config.saves.paths, vec!["<winAppData>/repo"]);
+        assert_eq!(config.saves.root_store.as_deref(), Some("/goinfre/u/saves"));
         assert_eq!(config.needs, vec!["repo-client"]);
         let client = config.client.as_ref().expect("client");
         assert_eq!(client.running.process.as_deref(), Some("/goinfre/u/steam/"));

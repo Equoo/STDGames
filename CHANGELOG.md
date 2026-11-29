@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[saves] root_store`: game-dir writes (caches, logs) go to
+  `${storage.scratch}/saves` by default; `<base>/...` save rules are bound
+  from the profile, seeded from the game dir. They stay in the profile when a
+  rule names files right in the game dir, or the profile's `root/` has files
+  from before (`explain` says why); `"profile"` forces it.
+- `stdgames storage`: each storage location and its size, with
+  `warn_above_mb` (200 for `data`). `saves list` shows each profile's size.
+- `conty` layer `data_dir` (`CONTY_DATA_DIR`, conty-games images): Conty's
+  overlays and NVIDIA drivers out of `~/.local/share/Conty`.
+- Default `env`: `XDG_CACHE_HOME`, `DXVK_STATE_CACHE_PATH` and
+  `VKD3D_SHADER_CACHE_PATH` in `${storage.scratch}/cache/<game>`, created
+  before the launch.
 - Clients (stores, emulators): a config with `[client]` (`running.process`,
   `ready` file or command, `stop_timeout`) in `clients/`. `stdgames client
   start|stop|status`; `needs = ["steam"]` on a game, mode or runner mode starts
@@ -50,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Windows prefixes default to `${storage.scratch}/prefixes/<game>`, one per
+  game.
 - `explain` is easier to read: the command is a tree (one option per line,
   nested by wrapper, outermost first), colored per layer, and each argument
   Conty writes for another layer (`--bind` of a mount, `--setenv` of a

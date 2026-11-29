@@ -17,6 +17,10 @@ pub struct SavesConfig {
     /// How the game dir is mounted.
     #[serde(default)]
     pub game_dir: GameDir,
+    /// Dir for the game dir's writes (caches, logs), `profile` to keep them in
+    /// the save profile; default `${storage.scratch}/saves`. Save dirs inside
+    /// the game dir stay in the profile.
+    pub root_store: Option<String>,
 }
 
 /// How the game dir is mounted.

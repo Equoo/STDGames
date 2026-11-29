@@ -19,10 +19,18 @@
 # Supervision is a good fit here too: nothing about a dedicated cgroup
 # session depends on the target kind, so every launch gets one unless a
 # game explicitly overrides the Supervision slot itself.
+# `data_dir` moves Conty's overlays and NVIDIA driver copy out of
+# ~/.local/share/Conty (conty-games images only).
 baseline_layers = [
-	{ id = "conty", params = { conty_path = "${launcher.cwd}/examples/conty.sh", host_dirs = "/goinfre,/sgoinfre" } },
+	{ id = "conty", params = { conty_path = "${launcher.cwd}/examples/conty.sh", host_dirs = "/goinfre,/sgoinfre", data_dir = "${storage.scratch}/conty" } },
 	{ id = "cgroup" },
 ]
+
+# Caches out of the home quota; the launcher creates these dirs.
+[env]
+XDG_CACHE_HOME = "${storage.scratch}/cache/${game.id}"
+DXVK_STATE_CACHE_PATH = "${storage.scratch}/cache/${game.id}/dxvk"
+VKD3D_SHADER_CACHE_PATH = "${storage.scratch}/cache/${game.id}/vkd3d"
 
 # Named locations for `${storage.NAME}`: the first usable candidate wins
 # (writable ones are created). Change them for another environment.
@@ -36,3 +44,4 @@ writable = false
 # Small and kept (home quota): configs, saves, logins.
 [storage.data]
 candidates = ["${env:XDG_DATA_HOME}/stdgames", "~/.local/share/stdgames"]
+warn_above_mb = 200

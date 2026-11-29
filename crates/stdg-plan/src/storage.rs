@@ -15,6 +15,8 @@ pub struct StorageSpec {
     /// Must be writable (created when missing); else it must exist.
     #[serde(default = "yes")]
     pub writable: bool,
+    /// `stdgames storage` warns above this many MB.
+    pub warn_above_mb: Option<u64>,
 }
 
 fn yes() -> bool {
@@ -110,6 +112,7 @@ mod tests {
 
     fn spec(candidates: &[&str], writable: bool) -> StorageSpec {
         StorageSpec {
+            warn_above_mb: None,
             candidates: candidates.iter().map(|c| (*c).to_string()).collect(),
             writable,
         }

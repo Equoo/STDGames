@@ -142,6 +142,9 @@ pub struct ContyLayer {
     pub sandbox_level: Option<SandboxLevel>,
     /// Conty's `BASE_DIR`; `None` means `/tmp`.
     pub base_dir: Option<PathBuf>,
+    /// Conty's overlay and NVIDIA driver dir (`CONTY_DATA_DIR`, conty-games
+    /// images); `None` means `~/.local/share/Conty`.
+    pub data_dir: Option<PathBuf>,
     /// Lets Conty mount its image without setuid `fusermount3` (e.g. inside `JuNest`).
     pub userns: Option<UserNs>,
     /// Host dirs bound whole when they exist (e.g. `/goinfre`); the image needs
@@ -157,6 +160,7 @@ impl ContyLayer {
             conty_path: None,
             sandbox_level: None,
             base_dir: None,
+            data_dir: None,
             userns: None,
             host_dirs: Vec::new(),
         }
@@ -169,6 +173,7 @@ impl ContyLayer {
             conty_path: Some(conty_path),
             sandbox_level: None,
             base_dir: None,
+            data_dir: None,
             userns: None,
             host_dirs: Vec::new(),
         }
@@ -266,6 +271,9 @@ impl Layer for ContyLayer {
         }
         if let Some(base_dir) = &self.base_dir {
             spec.set_env_path("BASE_DIR", PathValue::Host(base_dir.clone()));
+        }
+        if let Some(data_dir) = &self.data_dir {
+            spec.set_env_path("CONTY_DATA_DIR", PathValue::Host(data_dir.clone()));
         }
 
         // Remaining args go straight to bwrap.

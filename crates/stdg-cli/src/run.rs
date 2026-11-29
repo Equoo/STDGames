@@ -4,6 +4,7 @@ use std::os::unix::process::ExitStatusExt as _;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 
+use anyhow::Context as _;
 use stdg_core::{LaunchCtx, RunKind};
 use stdg_exec::{DisplayCommand, run_pipeline, spawn_and_wait};
 
@@ -20,6 +21,13 @@ pub(crate) enum Program {
     /// `/bin/bash`, to inspect the environment the game would get.
     Shell,
 }
+
+/// Cache dirs some programs need to exist (`env` in `defaults/global.toml`).
+const CACHE_VARS: &[&str] = &[
+    "XDG_CACHE_HOME",
+    "DXVK_STATE_CACHE_PATH",
+    "VKD3D_SHADER_CACHE_PATH",
+];
 
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn run(
@@ -44,6 +52,11 @@ pub(crate) fn run(
     // A client lives in scratch space, possibly wiped since the last start.
     if plan.config.client.is_some() {
         std::fs::create_dir_all(&plan.config.root)?;
+    }
+    for var in CACHE_VARS {
+        if let Some(dir) = plan.config.env.get(*var).filter(|d| d.starts_with('/')) {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {var} {dir}"))?;
+        }
     }
     let persist = Persist::new(&plan.config)?;
     if let Some(persist) = &persist {

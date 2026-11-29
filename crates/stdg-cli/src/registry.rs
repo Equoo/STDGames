@@ -52,6 +52,7 @@ pub(crate) fn build_registry() -> Registry {
             conty_path: r.param("conty_path").map(PathBuf::from),
             sandbox_level,
             base_dir: r.param("base_dir").map(PathBuf::from),
+            data_dir: r.param("data_dir").map(PathBuf::from),
             userns,
             host_dirs: r
                 .param("host_dirs")
@@ -291,12 +292,19 @@ fn saves_layer(c: &ResolvedConfig) -> LayerResult {
         Err(reason) => (Vec::new(), Some(reason.clone())),
     };
     rules.extend(c.saves.paths.iter().cloned());
+    let root_store = match &c.saves.root_store {
+        Some(dir) => {
+            Some(GameSaves::new(Path::new(dir), &c.game_id.0).map_err(|e| failure(e.to_string()))?)
+        }
+        None => None,
+    };
 
     Ok(Box::new(SavesLayer {
         game_root: c.root.clone(),
         game_dir: c.saves.game_dir,
         os,
         saves,
+        root_store,
         profile,
         rules,
         notice,

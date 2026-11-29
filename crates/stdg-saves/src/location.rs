@@ -62,7 +62,7 @@ impl PathContext {
     }
 
     /// `base/parts`; Windows names match existing entries ignoring case.
-    fn join(&self, base: &Path, parts: &[&str]) -> PathBuf {
+    pub fn join(&self, base: &Path, parts: &[&str]) -> PathBuf {
         match self.os {
             Os::Windows => join_ignoring_case(base, parts),
             Os::Linux => parts
@@ -113,8 +113,8 @@ pub enum Location {
         /// The same dir inside the profile, e.g. `winAppData/Studio/Game`.
         store_rel: PathBuf,
     },
-    /// Inside the game dir: already kept by the profile's `root/`.
-    GameDir,
+    /// Inside the game dir: these names under it; none means files right in it.
+    GameDir(Vec<String>),
     /// Steam Cloud files in the Steam client (`<root>/userdata/...`): not handled yet.
     SteamCloud,
     /// Cannot be bound; the reason is logged.
@@ -167,15 +167,9 @@ pub fn resolve(rule: &str, cx: &PathContext) -> Location {
     let Some(placeholder) = first.strip_prefix('<').and_then(|p| p.strip_suffix('>')) else {
         return Location::Skipped("does not start with a placeholder".to_string());
     };
-    match placeholder {
-        "base" => return Location::GameDir,
-        "root" => return Location::SteamCloud,
-        _ => {}
+    if placeholder == "root" {
+        return Location::SteamCloud;
     }
-    let Some(root) = cx.root(placeholder) else {
-        return Location::Skipped(format!("<{placeholder}> means nothing for this game"));
-    };
-
     let user = cx.user();
     let mut literal = Vec::new();
     for part in parts {
@@ -194,6 +188,12 @@ pub fn resolve(rule: &str, cx: &PathContext) -> Location {
         }
         literal.push(part);
     }
+    if placeholder == "base" {
+        return Location::GameDir(literal.into_iter().map(str::to_string).collect());
+    }
+    let Some(root) = cx.root(placeholder) else {
+        return Location::Skipped(format!("<{placeholder}> means nothing for this game"));
+    };
     if literal.is_empty() {
         return Location::Skipped(format!("would bind all of <{placeholder}>"));
     }

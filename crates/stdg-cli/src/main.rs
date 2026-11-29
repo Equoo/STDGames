@@ -9,6 +9,7 @@ mod registry;
 mod run;
 mod saves;
 mod settings;
+mod storage;
 mod style;
 
 use std::process::ExitCode;
@@ -84,6 +85,8 @@ enum Command {
         #[command(subcommand)]
         command: client::ClientCommand,
     },
+    /// Where each `[storage.NAME]` is and how much stdgames uses there.
+    Storage,
 }
 
 fn main() -> ExitCode {
@@ -123,6 +126,7 @@ fn main() -> ExitCode {
         Command::Saves { command } => saves::run(command).map(|()| ExitCode::SUCCESS),
         Command::Settings { command } => settings::run(command).map(|()| ExitCode::SUCCESS),
         Command::Client { command } => client::run(command).map(|()| ExitCode::SUCCESS),
+        Command::Storage => storage::run().map(|()| ExitCode::SUCCESS),
     };
 
     result.unwrap_or_else(|e| {

@@ -4,7 +4,7 @@
 
 # Every mode.
 layers = [
-	{ id = "proton", params = { version = "11.0", proton_path = "${launcher.cwd}/examples/protons/11.0", prefix_path = "/tmp/feur/prefix" } },
+	{ id = "proton", params = { version = "11.0", proton_path = "${launcher.cwd}/examples/protons/11.0", prefix_path = "${storage.scratch}/prefixes/${game.id}" } },
 ]
 
 # Native Steam API; starts the Steam client first (clients/steam.toml).

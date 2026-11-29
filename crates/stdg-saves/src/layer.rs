@@ -30,6 +30,8 @@ pub struct SavesLayer {
     pub os: Os,
     /// This game's profiles.
     pub saves: GameSaves,
+    /// Where game-dir writes go (e.g. scratch space); `None` keeps them in the profile.
+    pub root_store: Option<GameSaves>,
     /// The profile of this launch.
     pub profile: ProfileName,
     /// Save locations in Ludusavi syntax: manifest rules, then `[saves] paths`.
@@ -45,17 +47,82 @@ pub struct SavesLayer {
 struct SaveBind {
     guest: PathBuf,
     store_rel: PathBuf,
+    /// Under the game dir: the mount point is made in the overlay's upper dir.
+    in_game_dir: bool,
+}
+
+/// Where the game dir's writes go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Root {
+    upper: PathBuf,
+    work: PathBuf,
+    /// Save dirs inside the game dir, bound from the profile.
+    game_dir_binds: Vec<SaveBind>,
+    /// Why writes stay in the profile although a root store is set.
+    kept_in_profile: Option<String>,
 }
 
 impl SavesLayer {
-    /// The dirs to bind, nested ones dropped since their parent covers them.
-    fn binds(&self, ctx: &LaunchCtx) -> Vec<SaveBind> {
+    /// Profile root, or the root store plus the game dir's save dirs.
+    fn root(&self, ctx: &LaunchCtx) -> Root {
+        let in_profile = |kept_in_profile| Root {
+            upper: self.saves.root_upper(&self.profile),
+            work: self.saves.root_work(&self.profile),
+            game_dir_binds: Vec::new(),
+            kept_in_profile,
+        };
+        let Some(store) = &self.root_store else {
+            return in_profile(None);
+        };
+        let old = self.saves.root_upper(&self.profile);
+        if std::fs::read_dir(&old).is_ok_and(|mut d| d.next().is_some()) {
+            return in_profile(Some(format!(
+                "game-folder writes stay in the profile: {} has files from before \
+                 (delete it to move them to scratch)",
+                old.display()
+            )));
+        }
         let cx = PathContext::from_env(self.os, ctx.wine_prefix.clone());
-        let mut binds: Vec<SaveBind> = Vec::new();
+        let mut binds = Vec::new();
+        for rule in &self.rules {
+            let Location::GameDir(parts) = resolve(rule, &cx) else {
+                continue;
+            };
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            let guest = cx.join(&self.game_root, &parts);
+            if parts.is_empty() || guest.exists() && !guest.is_dir() {
+                return in_profile(Some(format!(
+                    "game-folder writes stay in the profile: `{rule}` names files, \
+                     only folders can be bound"
+                )));
+            }
+            let rel = guest.strip_prefix(&self.game_root).unwrap_or(&guest);
+            binds.push(SaveBind {
+                store_rel: Path::new("base").join(rel),
+                guest,
+                in_game_dir: true,
+            });
+        }
+        Root {
+            upper: store.root_upper(&self.profile),
+            work: store.root_work(&self.profile),
+            game_dir_binds: binds,
+            kept_in_profile: None,
+        }
+    }
+
+    /// The dirs to bind, nested ones dropped since their parent covers them.
+    fn binds(&self, ctx: &LaunchCtx, root: &Root) -> Vec<SaveBind> {
+        let cx = PathContext::from_env(self.os, ctx.wine_prefix.clone());
+        let mut binds: Vec<SaveBind> = root.game_dir_binds.clone();
         for rule in &self.rules {
             match resolve(rule, &cx) {
-                Location::Bind { guest, store_rel } => binds.push(SaveBind { guest, store_rel }),
-                Location::GameDir => {}
+                Location::Bind { guest, store_rel } => binds.push(SaveBind {
+                    guest,
+                    store_rel,
+                    in_game_dir: false,
+                }),
+                Location::GameDir(_) => {}
                 Location::SteamCloud => {
                     tracing::debug!("{rule}: Steam Cloud files are not handled yet");
                 }
@@ -72,6 +139,19 @@ impl SavesLayer {
         kept
     }
 
+    fn overlaid(&self) -> bool {
+        self.game_dir == stdg_core::GameDir::Overlay
+    }
+
+    /// [`Self::root`]; with `Direct`, no game-dir binds and nothing in the profile.
+    fn root_or_direct(&self, ctx: &LaunchCtx) -> Root {
+        let mut root = self.root(ctx);
+        if !self.overlaid() {
+            root.game_dir_binds.clear();
+        }
+        root
+    }
+
     fn failure(&self, e: &SavesError) -> CoreError {
         CoreError::LayerFailure {
             layer: self.id(),
@@ -80,17 +160,29 @@ impl SavesLayer {
     }
 
     /// Creates the profile's dirs and the mount points.
-    fn create_dirs(&self, binds: &[SaveBind]) -> Result<(), SavesError> {
-        for dir in [
-            self.saves.root_upper(&self.profile),
-            self.saves.root_work(&self.profile),
-        ] {
-            std::fs::create_dir_all(&dir).map_err(SavesError::io("creating", &dir))?;
+    fn create_dirs(&self, root: &Root, binds: &[SaveBind]) -> Result<(), SavesError> {
+        for dir in [&root.upper, &root.work] {
+            std::fs::create_dir_all(dir).map_err(SavesError::io("creating", dir))?;
         }
         for bind in binds {
             let stored = self.saves.path_dir(&self.profile, &bind.store_rel);
             // An empty dir holds nothing yet, e.g. from a launch before the save existed.
             let unused = std::fs::read_dir(&stored).map_or(true, |mut d| d.next().is_none());
+            if bind.in_game_dir {
+                // Starts from what the game ships there.
+                if unused && bind.guest.is_dir() {
+                    copy_tree(&bind.guest, &stored)?;
+                }
+                std::fs::create_dir_all(&stored).map_err(SavesError::io("creating", &stored))?;
+                let rel = bind
+                    .guest
+                    .strip_prefix(&self.game_root)
+                    .unwrap_or(&bind.guest);
+                let mount_point = root.upper.join(rel);
+                std::fs::create_dir_all(&mount_point)
+                    .map_err(SavesError::io("creating", &mount_point))?;
+                continue;
+            }
             if unused {
                 // The default profile adopts saves made before the save manager.
                 if self.profile.is_default() && bind.guest.is_dir() {
@@ -146,26 +238,30 @@ impl Layer for SavesLayer {
         Slot::Saves
     }
 
-    fn preflight(&self, _ctx: &LaunchCtx) -> Result<(), Diagnostic> {
-        match &self.notice {
-            Some(notice) => Err(Diagnostic::warning(notice.clone())),
-            None => Ok(()),
+    fn preflight(&self, ctx: &LaunchCtx) -> Result<(), Diagnostic> {
+        let kept = self.overlaid().then(|| self.root(ctx).kept_in_profile);
+        let notes: Vec<String> = self.notice.iter().cloned().chain(kept.flatten()).collect();
+        if notes.is_empty() {
+            Ok(())
+        } else {
+            Err(Diagnostic::warning(notes.join("; ")))
         }
     }
 
     fn container_needs(&self, ctx: &LaunchCtx) -> Vec<Binding> {
         let mut needs = Vec::new();
-        if self.game_dir == stdg_core::GameDir::Overlay {
+        let root = self.root_or_direct(ctx);
+        if self.overlaid() {
             needs.push(Binding {
                 source: PathValue::Host(self.game_root.clone()),
                 mode: BindMode::Overlay {
-                    upper: self.saves.root_upper(&self.profile),
-                    work: self.saves.root_work(&self.profile),
+                    upper: root.upper.clone(),
+                    work: root.work.clone(),
                 },
                 purpose: BindPurpose(format!("saves-root ({})", self.profile)),
             });
         }
-        for bind in self.binds(ctx) {
+        for bind in self.binds(ctx, &root) {
             needs.push(Binding {
                 source: PathValue::Translated {
                     host: self.saves.path_dir(&self.profile, &bind.store_rel),
@@ -187,7 +283,8 @@ impl Layer for SavesLayer {
                     .lock(&self.profile)
                     .map_err(|e| self.failure(&e))?,
             );
-            self.create_dirs(&self.binds(ctx))
+            let root = self.root_or_direct(ctx);
+            self.create_dirs(&root, &self.binds(ctx, &root))
                 .map_err(|e| self.failure(&e))?;
             if let Some(cloud) = &self.cloud {
                 cloud.pull(&profile_dir).map_err(|e| self.failure(&e))?;

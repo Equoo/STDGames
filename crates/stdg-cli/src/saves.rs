@@ -71,7 +71,8 @@ pub(crate) fn run(command: SavesCommand) -> anyhow::Result<()> {
             let current = saves.current()?;
             for profile in saves.list()? {
                 let mark = if profile == current { "*" } else { " " };
-                println!("{mark} {profile}");
+                let size = crate::storage::dir_size(&saves.profile_dir(&profile));
+                println!("{mark} {profile}  {}", crate::storage::human(size));
             }
         }
         SavesCommand::New { game, name, from } => {

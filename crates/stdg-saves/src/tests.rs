@@ -213,7 +213,11 @@ fn globs_cut_the_path_and_too_broad_paths_are_skipped() {
 #[test]
 fn game_dir_cloud_and_unsafe_paths_are_not_bound() {
     let cx = windows_cx();
-    assert_eq!(resolve("<base>/cfg", &cx), Location::GameDir);
+    assert_eq!(
+        resolve("<base>/Saves/<osUserName>/*.sav", &cx),
+        Location::GameDir(vec!["Saves".to_string(), "steamuser".to_string()])
+    );
+    assert_eq!(resolve("<base>/*.sav", &cx), Location::GameDir(vec![]));
     assert_eq!(
         resolve("<root>/userdata/<storeUserId>/220/remote", &cx),
         Location::SteamCloud
@@ -344,6 +348,7 @@ fn layer(store: &Path, profile: &str, rules: &[&str]) -> SavesLayer {
         game_dir: stdg_core::GameDir::Overlay,
         os: Os::Windows,
         saves: GameSaves::new(store, "game").expect("valid game"),
+        root_store: None,
         profile: name(profile),
         rules: rules.iter().map(|r| (*r).to_string()).collect(),
         notice: None,
@@ -542,4 +547,89 @@ fn a_dir_with_content_beats_an_empty_one_of_another_case() {
         crate::location::join_ignoring_case(dir.path(), &["a", "x"]),
         dir.path().join("a/x")
     );
+}
+
+fn scratch_layer(store: &Path, scratch: &Path, game: &Path, rules: &[&str]) -> SavesLayer {
+    SavesLayer {
+        game_root: game.to_path_buf(),
+        root_store: Some(GameSaves::new(scratch, "game").expect("valid game")),
+        ..layer(store, "main", rules)
+    }
+}
+
+#[test]
+fn root_store_takes_game_dir_writes_and_binds_its_save_dirs_from_the_profile() {
+    let (store, scratch) = (
+        tempfile::tempdir().expect("tmp"),
+        tempfile::tempdir().expect("tmp"),
+    );
+    let cx = ctx(Path::new("/games/game"), RunKind::DryRun);
+    let l = scratch_layer(
+        store.path(),
+        scratch.path(),
+        Path::new("/games/game"),
+        &["<base>/Saves/*.sav"],
+    );
+    let needs = l.container_needs(&cx);
+    assert_eq!(
+        needs[0].mode,
+        BindMode::Overlay {
+            upper: scratch.path().join("game/main/root"),
+            work: scratch.path().join("game/.work/main"),
+        }
+    );
+    assert_eq!(needs[1].source.effective(), Path::new("/games/game/Saves"));
+    assert_eq!(
+        needs[1].source.host(),
+        store.path().join("game/main/paths/base/Saves")
+    );
+    assert!(l.preflight(&cx).is_ok());
+}
+
+#[test]
+fn files_right_in_the_game_dir_or_old_writes_keep_the_root_in_the_profile() {
+    let (store, scratch) = (
+        tempfile::tempdir().expect("tmp"),
+        tempfile::tempdir().expect("tmp"),
+    );
+    let cx = ctx(Path::new("/games/game"), RunKind::DryRun);
+    let in_profile = BindMode::Overlay {
+        upper: store.path().join("game/main/root"),
+        work: store.path().join("game/.work/main"),
+    };
+    let l = scratch_layer(
+        store.path(),
+        scratch.path(),
+        Path::new("/games/game"),
+        &["<base>/*.sav"],
+    );
+    assert_eq!(l.container_needs(&cx)[0].mode, in_profile);
+    assert!(l.preflight(&cx).is_err());
+
+    std::fs::create_dir_all(store.path().join("game/main/root")).expect("mkdir");
+    std::fs::write(store.path().join("game/main/root/log.txt"), "x").expect("write");
+    let l = scratch_layer(store.path(), scratch.path(), Path::new("/games/game"), &[]);
+    assert_eq!(l.container_needs(&cx)[0].mode, in_profile);
+}
+
+#[test]
+fn live_prepare_seeds_game_dir_saves_and_makes_the_mount_point_in_scratch() {
+    let (store, scratch) = (
+        tempfile::tempdir().expect("tmp"),
+        tempfile::tempdir().expect("tmp"),
+    );
+    let game = tempfile::tempdir().expect("tmp");
+    std::fs::create_dir_all(game.path().join("Saves")).expect("mkdir");
+    std::fs::write(game.path().join("Saves/default.sav"), "shipped").expect("write");
+    let mut cx = ctx(game.path(), RunKind::Live);
+    scratch_layer(store.path(), scratch.path(), game.path(), &["<base>/saves"])
+        .prepare(&mut cx)
+        .expect("prepare");
+    assert!(
+        store
+            .path()
+            .join("game/main/paths/base/Saves/default.sav")
+            .is_file()
+    );
+    assert!(scratch.path().join("game/main/root/Saves").is_dir());
 }
