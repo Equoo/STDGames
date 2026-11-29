@@ -18,6 +18,12 @@ pub struct SettingsPreset {
     /// Single keys set in INI files.
     #[serde(default)]
     pub ini: Vec<IniSetting>,
+    /// Keys set in JSON files.
+    #[serde(default)]
+    pub json: Vec<JsonSetting>,
+    /// Wine registry values of Windows games.
+    #[serde(default)]
+    pub registry: Vec<RegistrySetting>,
 }
 
 /// Conditions on the machine; all set ones must hold.
@@ -57,4 +63,36 @@ pub struct IniSetting {
     pub key: String,
     /// The value written.
     pub value: String,
+}
+
+/// One JSON key set before launch.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct JsonSetting {
+    /// The JSON file, in Ludusavi syntax.
+    pub path: String,
+    /// Dotted (`graphics.quality`) or a JSON pointer (`/graphics/quality`).
+    pub key: String,
+    /// Any TOML value.
+    pub value: serde_json::Value,
+}
+
+/// One Wine registry value; set exactly one of the typed fields.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct RegistrySetting {
+    /// `HKCU\...` or `HKLM\...`.
+    pub key: String,
+    /// The value name; `@` for the key's default value.
+    pub name: String,
+    /// `REG_DWORD`.
+    pub dword: Option<u32>,
+    /// `REG_QWORD`.
+    pub qword: Option<u64>,
+    /// `REG_SZ`.
+    pub string: Option<String>,
+    /// UTF-8 bytes plus a NUL, as `REG_BINARY`: how Unity stores strings.
+    pub cstring: Option<String>,
+    /// `REG_BINARY` bytes, e.g. `01,ff`.
+    pub hex: Option<String>,
+    /// Data written as is, in `user.reg` syntax, e.g. `hex(2):41,00,00,00`.
+    pub raw: Option<String>,
 }

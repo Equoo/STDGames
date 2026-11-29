@@ -27,3 +27,9 @@ match = { gpu_device = "0x743f" }
 files = [
 	{ from = "settings/repo/rx6500/SettingsData.es3", to = "<winLocalAppDataLow>/semiwork/REPO/SettingsData.es3" },
 ]
+# Unity keeps the window settings in the registry.
+registry = [
+	{ key = 'HKCU\Software\semiwork\REPO', name = "Screenmanager Resolution Width_h182942802", dword = 1920 },
+	{ key = 'HKCU\Software\semiwork\REPO', name = "Screenmanager Resolution Height_h2627697771", dword = 1080 },
+	{ key = 'HKCU\Software\semiwork\REPO', name = "Screenmanager Fullscreen mode_h3630240806", dword = 1 },
+]

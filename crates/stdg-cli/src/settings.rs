@@ -74,6 +74,18 @@ pub(crate) fn print_writes(writes: &[Write]) {
                     println!("    {section}{}={}", k.key, k.value);
                 }
             }
+            Action::Json(keys) => {
+                println!("  {}", w.file.guest.display());
+                for k in keys {
+                    println!("    {} = {}", k.key, k.value);
+                }
+            }
+            Action::Registry(values) => {
+                println!("  {}", w.file.guest.display());
+                for v in values {
+                    println!("    [{}] {} = {}", v.key, v.name, v.data);
+                }
+            }
         }
         if w.file.write != w.file.guest {
             println!("    (written to {})", w.file.write.display());

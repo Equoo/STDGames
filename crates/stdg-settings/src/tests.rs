@@ -404,3 +404,198 @@ fn capture_needs_the_game_file() {
     let err = capture(&writes).expect_err("nothing yet");
     assert!(err.to_string().contains("does not exist yet"));
 }
+
+#[test]
+fn json_sets_nested_keys_and_keeps_order_and_layout() {
+    let low = serde_json::json!("low");
+    let fov = serde_json::json!(90);
+    let pretty = "{\n  \"b\": 1,\n  \"graphics\": {\n    \"quality\": \"high\"\n  },\n  \"a\": [10, 20]\n}\n";
+    let out = crate::json::set(pretty, &[("graphics.quality", &low), ("/a/1", &fov)]).expect("set");
+    assert_eq!(
+        out,
+        "{\n  \"b\": 1,\n  \"graphics\": {\n    \"quality\": \"low\"\n  },\n  \"a\": [\n    10,\n    90\n  ]\n}\n"
+    );
+
+    let out = crate::json::set(r#"{"z":0}"#, &[("new.deep.key", &low)]).expect("set");
+    assert_eq!(out, r#"{"z":0,"new":{"deep":{"key":"low"}}}"#);
+    assert_eq!(
+        crate::json::set("", &[("a", &fov)]).expect("set"),
+        "{\n  \"a\": 90\n}\n"
+    );
+    let dotted = serde_json::json!(1);
+    assert_eq!(
+        crate::json::set("{}", &[("/a.b~1c", &dotted)]).expect("set"),
+        r#"{"a.b/c":1}"#
+    );
+}
+
+#[test]
+fn json_refuses_to_walk_through_values() {
+    let v = serde_json::json!(1);
+    assert!(crate::json::set(r#"{"a":5}"#, &[("a.b", &v)]).is_err());
+    assert!(crate::json::set(r#"{"a":[1]}"#, &[("a.3", &v)]).is_err());
+    assert!(crate::json::set("not json", &[("a", &v)]).is_err());
+    assert!(crate::json::set("{}", &[("a..b", &v)]).is_err());
+}
+
+fn reg_setting(name: &str) -> stdg_core::RegistrySetting {
+    stdg_core::RegistrySetting {
+        key: r"HKCU\Software\semiwork\REPO".to_string(),
+        name: name.to_string(),
+        ..stdg_core::RegistrySetting::default()
+    }
+}
+
+#[test]
+fn registry_values_use_wine_syntax() {
+    let data = |s: stdg_core::RegistrySetting| crate::reg::data(&s);
+    assert_eq!(
+        data(stdg_core::RegistrySetting {
+            dword: Some(1280),
+            ..reg_setting("w")
+        }),
+        Ok("dword:00000500".to_string())
+    );
+    assert_eq!(
+        data(stdg_core::RegistrySetting {
+            qword: Some(1),
+            ..reg_setting("q")
+        }),
+        Ok("hex(b):01,00,00,00,00,00,00,00".to_string())
+    );
+    assert_eq!(
+        data(stdg_core::RegistrySetting {
+            string: Some("C:\\Games \"x\" é".to_string()),
+            ..reg_setting("s")
+        }),
+        Ok(r#""C:\\Games \"x\" \x00e9""#.to_string())
+    );
+    assert_eq!(
+        data(stdg_core::RegistrySetting {
+            cstring: Some("1".to_string()),
+            ..reg_setting("c")
+        }),
+        Ok("hex:31,00".to_string())
+    );
+    assert_eq!(
+        data(stdg_core::RegistrySetting {
+            hex: Some("0A FF".to_string()),
+            ..reg_setting("h")
+        }),
+        Ok("hex:0a,ff".to_string())
+    );
+    assert!(data(reg_setting("none")).is_err());
+    assert!(
+        data(stdg_core::RegistrySetting {
+            dword: Some(1),
+            string: Some("x".to_string()),
+            ..reg_setting("two")
+        })
+        .is_err()
+    );
+    assert_eq!(
+        crate::reg::split_key(r"HKEY_LOCAL_MACHINE\Software\X\"),
+        Ok((crate::reg::Hive::Machine, r"Software\X".to_string()))
+    );
+    assert!(crate::reg::split_key(r"HKCR\x").is_err());
+    assert!(crate::reg::split_key("HKCU").is_err());
+}
+
+const USER_REG: &str = r#"WINE REGISTRY Version 2
+;; All keys relative to \\User\\S-1-5-21-0-0-0-1000
+
+#arch=win64
+
+[Software\\semiwork\\REPO] 1795904238
+#time=1dd7f863b3e5862
+"player_id_h1005775819"=hex:43,\
+  57,4b,00
+"Screenmanager Resolution Width_h182942802"=dword:00000780
+"UnitySelectMonitor_h17969598"=dword:00000000
+
+[Software\\Valve\\Steam] 1795904223
+"language"="english"
+"#;
+
+#[test]
+fn registry_edits_keep_the_rest_of_the_file() {
+    let key = r"Software\semiwork\REPO";
+    // Replaces a value, ignoring case of key and name.
+    let out = crate::reg::set(
+        USER_REG,
+        r"software\SEMIWORK\repo",
+        "screenmanager resolution width_h182942802",
+        "dword:00000500",
+        1,
+    );
+    assert_eq!(out, USER_REG.replace("dword:00000780", "dword:00000500"));
+    // A multi-line value is replaced whole.
+    let out = crate::reg::set(USER_REG, key, "player_id_h1005775819", "hex:31,00", 1);
+    assert_eq!(out, USER_REG.replace("hex:43,\\\n  57,4b,00", "hex:31,00"));
+    // A new value goes at the end of its key, before the blank line.
+    let out = crate::reg::set(USER_REG, key, "New", "dword:00000001", 1);
+    assert_eq!(
+        out,
+        USER_REG.replace(
+            "dword:00000000\n\n[Software\\\\Valve",
+            "dword:00000000\n\"New\"=dword:00000001\n\n[Software\\\\Valve"
+        )
+    );
+    // A new key is appended with a timestamp.
+    let out = crate::reg::set(USER_REG, r"Software\Studio\Game", "@", "\"v\"", 42);
+    assert!(out.starts_with(USER_REG.trim_end()));
+    assert!(out.ends_with("\n\n[Software\\\\Studio\\\\Game] 42\n@=\"v\"\n"));
+}
+
+#[test]
+fn registry_writes_go_to_the_prefix_and_wait_for_it() {
+    let s = setup();
+    let preset = SettingsPreset {
+        name: "low".to_string(),
+        registry: vec![stdg_core::RegistrySetting {
+            dword: Some(1280),
+            ..reg_setting("Screenmanager Resolution Width_h182942802")
+        }],
+        json: vec![stdg_core::JsonSetting {
+            path: "<base>/settings.json".to_string(),
+            key: "graphics.quality".to_string(),
+            value: serde_json::json!("low"),
+        }],
+        ..SettingsPreset::default()
+    };
+    let writes = plan(&preset, &s.cx, &s.root, &s.bindings).expect("plan");
+    let user_reg = s.drive_c.parent().expect("prefix").join("user.reg");
+    assert_eq!(writes[1].file.write, user_reg);
+
+    // New prefix: the registry is skipped, JSON is written to the overlay.
+    assert_eq!(apply(&writes).expect("apply"), vec![user_reg.clone()]);
+    assert!(!user_reg.exists());
+    assert_eq!(
+        std::fs::read_to_string(s.upper.join("settings.json")).expect("read"),
+        "{\n  \"graphics\": {\n    \"quality\": \"low\"\n  }\n}\n"
+    );
+
+    std::fs::write(&user_reg, USER_REG).expect("write");
+    assert_eq!(apply(&writes).expect("apply"), Vec::<PathBuf>::new());
+    assert!(
+        std::fs::read_to_string(&user_reg)
+            .expect("read")
+            .contains("\"Screenmanager Resolution Width_h182942802\"=dword:00000500\n")
+    );
+}
+
+#[test]
+fn registry_needs_a_windows_prefix() {
+    let s = setup();
+    let preset = SettingsPreset {
+        name: "linux".to_string(),
+        registry: vec![stdg_core::RegistrySetting {
+            dword: Some(1),
+            ..reg_setting("x")
+        }],
+        ..SettingsPreset::default()
+    };
+    let linux = PathContext::from_env(Os::Linux, None);
+    let err = plan(&preset, &linux, &s.root, &s.bindings).expect_err("no prefix");
+    assert!(err.to_string().contains("Wine prefix"));
+}

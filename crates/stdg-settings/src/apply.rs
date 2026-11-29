@@ -2,10 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use stdg_core::{BindMode, Binding, IniSetting, SettingsPreset};
+use stdg_core::{BindMode, Binding, IniSetting, JsonSetting, SettingsPreset};
 use stdg_saves::{PathContext, literal_path};
 
-use crate::{SettingsError, ini};
+use crate::{SettingsError, ini, json, reg};
 
 /// Where a target the game sees lives on the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +28,21 @@ pub enum Action {
     },
     /// INI keys set in the existing file.
     Ini(Vec<IniSetting>),
+    /// JSON keys set in the existing file.
+    Json(Vec<JsonSetting>),
+    /// Values set in a Wine registry file; skipped until the prefix exists.
+    Registry(Vec<RegValue>),
+}
+
+/// One registry value, ready to write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegValue {
+    /// The key below the hive, e.g. `Software\Studio\Game`.
+    pub key: String,
+    /// The value name.
+    pub name: String,
+    /// The data in `.reg` syntax, e.g. `dword:00000780`.
+    pub data: String,
 }
 
 /// One target file and what is written to it.
@@ -68,21 +83,70 @@ pub fn plan(
     }
     for setting in &preset.ini {
         let file = target(&setting.path)?;
-        match writes
-            .iter_mut()
-            .find(|w| w.file == file && matches!(w.action, Action::Ini(_)))
-        {
+        group(&mut writes, file, Action::Ini(vec![setting.clone()]));
+    }
+    for setting in &preset.json {
+        let file = target(&setting.path)?;
+        group(&mut writes, file, Action::Json(vec![setting.clone()]));
+    }
+    for setting in &preset.registry {
+        let bad = |reason: String| SettingsError::BadPath {
+            preset: preset.name.clone(),
+            reason,
+        };
+        let (hive, key) = reg::split_key(&setting.key).map_err(bad)?;
+        let data = reg::data(setting).map_err(bad)?;
+        let prefix_dir = cx
+            .wine
+            .as_ref()
+            .and_then(|w| w.drive_c.parent())
+            .ok_or_else(|| bad(format!("{}: registry needs a Wine prefix", setting.key)))?;
+        let guest = prefix_dir.join(hive.file_name());
+        let file = host_file(&guest, bindings).ok_or_else(|| SettingsError::ReadOnly {
+            preset: preset.name.clone(),
+            path: guest,
+        })?;
+        let value = RegValue {
+            key,
+            name: setting.name.clone(),
+            data,
+        };
+        group(&mut writes, file, Action::Registry(vec![value]));
+    }
+    Ok(writes)
+}
+
+/// Adds `action` to the write of the same file and kind, or as a new write.
+fn group(writes: &mut Vec<Write>, file: HostFile, action: Action) {
+    let existing = writes.iter_mut().find(|w| {
+        w.file == file && std::mem::discriminant(&w.action) == std::mem::discriminant(&action)
+    });
+    match (existing, action) {
+        (
             Some(Write {
                 action: Action::Ini(keys),
                 ..
-            }) => keys.push(setting.clone()),
-            _ => writes.push(Write {
-                file,
-                action: Action::Ini(vec![setting.clone()]),
             }),
+            Action::Ini(more),
+        ) => keys.extend(more),
+        (
+            Some(Write {
+                action: Action::Json(keys),
+                ..
+            }),
+            Action::Json(more),
+        ) => keys.extend(more),
+        (
+            Some(Write {
+                action: Action::Registry(values),
+                ..
+            }),
+            Action::Registry(more),
+        ) => {
+            values.extend(more);
         }
+        (_, action) => writes.push(Write { file, action }),
     }
-    Ok(writes)
 }
 
 /// `guest` mapped through the mounts covering it, as the sandbox stacks them:
@@ -141,8 +205,9 @@ fn host_file(guest: &Path, bindings: &[Binding]) -> Option<HostFile> {
     })
 }
 
-/// Writes every target.
-pub fn apply(writes: &[Write]) -> Result<(), SettingsError> {
+/// Writes every target; returns registry files skipped because the prefix is new.
+pub fn apply(writes: &[Write]) -> Result<Vec<PathBuf>, SettingsError> {
+    let mut skipped = Vec::new();
     for w in writes {
         if let Some(parent) = w.file.write.parent() {
             std::fs::create_dir_all(parent).map_err(SettingsError::io("creating", parent))?;
@@ -152,21 +217,52 @@ pub fn apply(writes: &[Write]) -> Result<(), SettingsError> {
                 std::fs::copy(from, &w.file.write).map_err(SettingsError::io("copying", from))?;
             }
             Action::Ini(keys) => {
-                let mut text = match w.file.read.iter().find(|p| p.is_file()) {
-                    Some(path) => {
-                        std::fs::read_to_string(path).map_err(SettingsError::io("reading", path))?
-                    }
-                    None => String::new(),
-                };
+                let mut text = current_text(&w.file)?.unwrap_or_default();
                 for k in keys {
                     text = ini::set(&text, k.section.as_deref(), &k.key, &k.value);
                 }
-                std::fs::write(&w.file.write, text)
-                    .map_err(SettingsError::io("writing", &w.file.write))?;
+                write_text(&w.file.write, &text)?;
+            }
+            Action::Json(keys) => {
+                let text = current_text(&w.file)?.unwrap_or_default();
+                let entries: Vec<(&str, &serde_json::Value)> =
+                    keys.iter().map(|k| (k.key.as_str(), &k.value)).collect();
+                let text = json::set(&text, &entries).map_err(|reason| SettingsError::BadFile {
+                    path: w.file.guest.clone(),
+                    reason,
+                })?;
+                write_text(&w.file.write, &text)?;
+            }
+            Action::Registry(values) => {
+                let Some(mut text) = current_text(&w.file)? else {
+                    skipped.push(w.file.guest.clone());
+                    continue;
+                };
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                for v in values {
+                    text = reg::set(&text, &v.key, &v.name, &v.data, now);
+                }
+                write_text(&w.file.write, &text)?;
             }
         }
     }
-    Ok(())
+    Ok(skipped)
+}
+
+/// The text the game would read now, if the file exists.
+fn current_text(file: &HostFile) -> Result<Option<String>, SettingsError> {
+    match file.read.iter().find(|p| p.is_file()) {
+        Some(path) => std::fs::read_to_string(path)
+            .map(Some)
+            .map_err(SettingsError::io("reading", path)),
+        None => Ok(None),
+    }
+}
+
+fn write_text(path: &Path, text: &str) -> Result<(), SettingsError> {
+    std::fs::write(path, text).map_err(SettingsError::io("writing", path))
 }
 
 /// Copies the game's current files back into the preset's `from` files.

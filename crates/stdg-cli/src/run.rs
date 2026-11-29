@@ -51,7 +51,12 @@ pub(crate) fn run(
     if let Some((name, writes)) =
         settings::resolve(&plan, &output.bindings, output.wine_prefix.clone(), None)?
     {
-        stdg_settings::apply(&writes)?;
+        for file in stdg_settings::apply(&writes)? {
+            tracing::warn!(
+                "{} does not exist yet: registry settings apply from the next launch",
+                file.display()
+            );
+        }
         println!("settings: {name} ({} files)", writes.len());
     }
     let spec = output.outcome.into_command();

@@ -172,8 +172,36 @@ pub(crate) fn expand_config<'a>(
             ini.path = expand_at(&ini.path, &vars, at("path"))?;
             ini.value = expand_at(&ini.value, &vars, at("value"))?;
         }
+        for json in &mut preset.json {
+            json.path = expand_at(&json.path, &vars, at("path"))?;
+            expand_json(&mut json.value, &vars, &at("value"))?;
+        }
+        for reg in &mut preset.registry {
+            for text in [&mut reg.string, &mut reg.cstring].into_iter().flatten() {
+                *text = expand_at(text, &vars, at("registry"))?;
+            }
+        }
     }
     Ok(vars)
+}
+
+/// Expands every string inside a JSON value.
+fn expand_json(value: &mut serde_json::Value, vars: &Vars<'_>, at: &str) -> Result<(), CoreError> {
+    match value {
+        serde_json::Value::String(s) => *s = expand_at(s, vars, at)?,
+        serde_json::Value::Array(items) => {
+            for item in items {
+                expand_json(item, vars, at)?;
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for item in map.values_mut() {
+                expand_json(item, vars, at)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Expands every parameter of `layer_ref` in place.

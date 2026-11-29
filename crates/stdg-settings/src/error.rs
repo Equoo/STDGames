@@ -30,6 +30,14 @@ pub enum SettingsError {
         /// The target, as the game sees it.
         path: PathBuf,
     },
+    /// A target file that cannot be edited.
+    #[error("{}: {reason}", .path.display())]
+    BadFile {
+        /// The target, as the game sees it.
+        path: PathBuf,
+        /// Why.
+        reason: String,
+    },
     /// No preset with that name.
     #[error("no settings preset named `{0}`")]
     NoSuchPreset(String),

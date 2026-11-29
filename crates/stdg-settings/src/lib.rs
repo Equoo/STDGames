@@ -17,9 +17,11 @@ mod apply;
 mod error;
 mod facts;
 pub mod ini;
+pub mod json;
 mod matching;
+pub mod reg;
 
-pub use apply::{Action, HostFile, Write, apply, capture, plan};
+pub use apply::{Action, HostFile, RegValue, Write, apply, capture, plan};
 pub use error::SettingsError;
 pub use facts::{Gpu, HostFacts};
 pub use matching::{matches, select};

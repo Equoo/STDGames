@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `match` (`hostname`, `machine_id`, `gpu_vendor`, `gpu_device`,
   `kernel_at_least`, `kernel_below`); first match wins. Targets follow the
   launch's mounts (save profile, game dir overlay). `stdgames settings show|capture`.
+  `json` sets keys (dotted or JSON pointer) keeping key order and layout;
+  `registry` sets Wine `user.reg`/`system.reg` values (`dword`, `qword`,
+  `string`, `cstring` for Unity, `hex`, `raw`), skipped until the prefix exists.
 - Save profiles (`stdg-saves`): save locations from the Ludusavi manifest and
   `[saves] paths`, bind-mounted from `~/.local/share/stdgames/saves/<game>/<profile>`.
   `stdgames saves update-manifest|list|new|use|export|import`, and `--profile`
