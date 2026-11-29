@@ -9,6 +9,7 @@ mod registry;
 mod run;
 mod saves;
 mod settings;
+mod style;
 
 use std::process::ExitCode;
 
@@ -43,6 +44,18 @@ enum Command {
         mode: String,
         #[arg(long, help = PROFILE_HELP)]
         profile: Option<String>,
+        /// Also show layer params, mount details, variable values and settings writes.
+        #[arg(short, long)]
+        verbose: bool,
+        /// Print the exact command on one line, shell-quoted, instead of the tree.
+        #[arg(long)]
+        linear: bool,
+        /// Show paths in full instead of `~` for the home.
+        #[arg(long)]
+        full_paths: bool,
+        /// Colored output.
+        #[arg(long, value_enum, default_value_t)]
+        color: style::ColorChoice,
     },
     /// Resolve the plan and launch it.
     Run {
@@ -85,7 +98,19 @@ fn main() -> ExitCode {
             game,
             mode,
             profile,
-        } => explain::run(&game, &mode, profile).map(|()| ExitCode::SUCCESS),
+            verbose,
+            linear,
+            full_paths,
+            color,
+        } => {
+            let options = explain::Options {
+                verbose,
+                linear,
+                full_paths,
+                color,
+            };
+            explain::run(&game, &mode, profile, options).map(|()| ExitCode::SUCCESS)
+        }
         Command::Run {
             game,
             mode,

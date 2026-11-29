@@ -50,6 +50,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `explain` is easier to read: the command is a tree (one option per line,
+  nested by wrapper, outermost first), colored per layer, and each argument
+  Conty writes for another layer (`--bind` of a mount, `--setenv` of a
+  variable) says which one (`◂ proton`). Mounts and variables are listed by
+  layer. `-v` adds layer params, mount details, variable values and settings
+  writes; `--linear` prints the exact command on one line, shell-quoted;
+  `--full-paths` keeps the home path instead of `~`; `--color auto|always|never`.
 - The game dir is always read-only: the new `saves` layer (a mandatory
   `Saves` slot, filled in every plan) overlays it and sends every write to the
   current save profile.
