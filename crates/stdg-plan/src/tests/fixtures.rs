@@ -194,6 +194,9 @@ pub fn base_game(target: TargetKind) -> PartialGameConfig {
         layers: None,
         saves: None,
         settings: None,
+        needs: None,
+        client: None,
+        persist: None,
         modes: None,
     }
 }
@@ -215,6 +218,7 @@ pub fn mode_with_layers(layers: &[LayerRef]) -> PartialModeConfig {
         layers: Some(layers.to_vec()),
         args: None,
         env: None,
+        needs: None,
     }
 }
 

@@ -14,4 +14,18 @@ pub struct SavesConfig {
     pub paths: Vec<String>,
     /// Profile to use; the game's current profile when unset.
     pub profile: Option<String>,
+    /// How the game dir is mounted.
+    #[serde(default)]
+    pub game_dir: GameDir,
+}
+
+/// How the game dir is mounted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GameDir {
+    /// Read-only, writes kept in the save profile.
+    #[default]
+    Overlay,
+    /// As is, writable: for clients that update themselves in scratch space.
+    Direct,
 }

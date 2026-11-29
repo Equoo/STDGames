@@ -131,6 +131,9 @@ mod tests {
             env: BTreeMap::new(),
             saves: stdg_core::SavesConfig::default(),
             settings: Vec::new(),
+            needs: Vec::new(),
+            client: None,
+            persist: None,
         }
     }
 

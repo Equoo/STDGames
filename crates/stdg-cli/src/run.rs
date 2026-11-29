@@ -7,7 +7,9 @@ use std::process::ExitStatus;
 use stdg_core::{LaunchCtx, RunKind};
 use stdg_exec::{DisplayCommand, run_pipeline, spawn_and_wait};
 
+use crate::client;
 use crate::loading::load_plan;
+use crate::persist::Persist;
 use crate::settings;
 
 /// What to start at the core of the wrapped command.
@@ -33,7 +35,20 @@ pub(crate) fn run(
         plan.config.args = vec![];
     }
 
+    for need in &plan.config.needs {
+        let (id, mode) = client::parse_need(need);
+        client::ensure(id, mode)?;
+    }
+
     println!("launching {} ({})", plan.game_id, plan.mode_id);
+    // A client lives in scratch space, possibly wiped since the last start.
+    if plan.config.client.is_some() {
+        std::fs::create_dir_all(&plan.config.root)?;
+    }
+    let persist = Persist::new(&plan.config)?;
+    if let Some(persist) = &persist {
+        persist.restore()?;
+    }
 
     let session = stdg_exec::new_session_info(&std::env::temp_dir());
     println!("session: {}", session.id);
@@ -64,7 +79,15 @@ pub(crate) fn run(
     println!("command: {}", DisplayCommand(&spec));
     println!();
 
-    let status = spawn_and_wait(&spec, &output.guards)?;
+    let syncing = persist.as_ref().map(Persist::sync_in_background);
+    let status = spawn_and_wait(&spec, &output.guards);
+    if let Some(syncing) = syncing {
+        syncing.stop();
+    }
+    if let Some(persist) = &persist {
+        persist.save()?;
+    }
+    let status = status?;
 
     println!("exited with {status}");
     Ok(exit_code(status))

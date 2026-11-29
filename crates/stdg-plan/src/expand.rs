@@ -3,6 +3,7 @@
 //! - `${env:NAME}`: environment variable; a leading `~` means `${env:HOME}`.
 //! - `${game.id}`, `${game.app_id}`, `${game.root}`, `${game.executable}`, `${mode.id}`, `${runner.id}`.
 //! - `${launcher.cwd}`, `${launcher.dir}`: launcher working dir and executable dir.
+//! - `${storage.NAME}`: a `[storage.NAME]` location of `defaults/global.toml`.
 //! - `$$`: a literal `$`.
 
 use std::path::PathBuf;
@@ -29,6 +30,8 @@ pub struct Vars<'a> {
     pub runner_id: String,
     /// Environment lookup.
     pub env: &'a dyn Fn(&str) -> Option<String>,
+    /// `${storage.NAME}` lookup.
+    pub storage: &'a dyn Fn(&str) -> Result<String, String>,
 }
 
 impl std::fmt::Debug for Vars<'_> {
@@ -51,6 +54,9 @@ impl Vars<'_> {
         if let Some(var) = name.strip_prefix("env:") {
             return (self.env)(var)
                 .ok_or_else(|| format!("environment variable `{var}` is not set"));
+        }
+        if let Some(name) = name.strip_prefix("storage.") {
+            return (self.storage)(name);
         }
         let value = match name {
             "game.id" => Some(&self.game_id),
@@ -125,6 +131,7 @@ pub(crate) fn expand_config<'a>(
     mode_id: &ModeId,
     runner_id: &RunnerId,
     env: &'a dyn Fn(&str) -> Option<String>,
+    storage: &'a dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Vars<'a>, CoreError> {
     let mut vars = Vars {
         game_id: config.game_id.0.clone(),
@@ -138,6 +145,7 @@ pub(crate) fn expand_config<'a>(
         mode_id: mode_id.0.clone(),
         runner_id: runner_id.0.clone(),
         env,
+        storage,
     };
 
     // `root` first, then `executable`: later values may refer to them.
@@ -161,6 +169,32 @@ pub(crate) fn expand_config<'a>(
     }
     for path in &mut config.saves.paths {
         *path = expand_at(path, &vars, "saves.paths")?;
+    }
+    for need in &mut config.needs {
+        *need = expand_at(need, &vars, "needs")?;
+    }
+    if let Some(client) = &mut config.client {
+        for text in [&mut client.running.process, &mut client.ready.file]
+            .into_iter()
+            .flatten()
+        {
+            *text = expand_at(text, &vars, "client")?;
+        }
+        for item in client.ready.command.iter_mut().flatten() {
+            *item = expand_at(item, &vars, "client")?;
+        }
+    }
+    if let Some(persist) = &mut config.persist {
+        persist.dir = expand_at(&persist.dir, &vars, "persist.dir")?;
+        persist.store = match &persist.store {
+            Some(store) => Some(expand_at(store, &vars, "persist.store")?),
+            None => storage("data")
+                .ok()
+                .map(|data| format!("{data}/persist/{}", config.game_id.0)),
+        };
+        for path in &mut persist.paths {
+            *path = expand_at(path, &vars, "persist.paths")?;
+        }
     }
     for preset in &mut config.settings {
         let at = |what: &str| format!("settings {}, {what}", preset.name);
@@ -228,6 +262,14 @@ mod tests {
         }
     }
 
+    fn fake_storage(name: &str) -> Result<String, String> {
+        match name {
+            "scratch" => Ok("/goinfre/u".to_string()),
+            "data" => Ok("/home/u/.local/share/stdgames".to_string()),
+            _ => Err(format!("no [storage.{name}]")),
+        }
+    }
+
     fn vars() -> Vars<'static> {
         Vars {
             game_id: "repo".to_string(),
@@ -239,6 +281,7 @@ mod tests {
             mode_id: "steam".to_string(),
             runner_id: "windows".to_string(),
             env: &fake_env,
+            storage: &fake_storage,
         }
     }
 
@@ -329,12 +372,31 @@ mod tests {
                 }],
                 ..Default::default()
             }],
+            needs: vec!["${game.id}-client".to_string()],
+            client: Some(stdg_core::ClientConfig {
+                running: stdg_core::RunningCheck {
+                    process: Some("${storage.scratch}/steam/".to_string()),
+                },
+                ready: stdg_core::ReadyCheck {
+                    file: Some("${storage.scratch}/ready".to_string()),
+                    command: Some(vec!["test".to_string(), "${game.root}".to_string()]),
+                    timeout: 1,
+                },
+                stop_timeout: 1,
+            }),
+            persist: Some(stdg_core::PersistConfig {
+                dir: "${storage.scratch}/home".to_string(),
+                store: None,
+                paths: vec!["${game.id}.vdf".to_string()],
+                interval: 0,
+            }),
         };
         let vars = expand_config(
             &mut config,
             &ModeId("steam".to_string()),
             &RunnerId("windows".to_string()),
             &fake_env,
+            &fake_storage,
         )
         .expect("all variables resolve");
         assert_eq!(config.root, PathBuf::from("/srv/games/repo"));
@@ -342,6 +404,21 @@ mod tests {
         assert_eq!(config.command_prefix, vec!["/home/u/bin/wrap"]);
         assert_eq!(config.env["SAVE"], "/srv/games/repo/save");
         assert_eq!(config.saves.paths, vec!["<winAppData>/repo"]);
+        assert_eq!(config.needs, vec!["repo-client"]);
+        let client = config.client.as_ref().expect("client");
+        assert_eq!(client.running.process.as_deref(), Some("/goinfre/u/steam/"));
+        assert_eq!(client.ready.file.as_deref(), Some("/goinfre/u/ready"));
+        assert_eq!(
+            client.ready.command,
+            Some(vec!["test".to_string(), "/srv/games/repo".to_string()])
+        );
+        let persist = config.persist.as_ref().expect("persist");
+        assert_eq!(persist.dir, "/goinfre/u/home");
+        assert_eq!(
+            persist.store.as_deref(),
+            Some("/home/u/.local/share/stdgames/persist/repo")
+        );
+        assert_eq!(persist.paths, vec!["repo.vdf"]);
         let preset = &config.settings[0];
         assert_eq!(
             preset.files[0].from,

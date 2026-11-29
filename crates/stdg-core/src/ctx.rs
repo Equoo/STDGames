@@ -79,6 +79,9 @@ mod tests {
             env: BTreeMap::new(),
             saves: crate::SavesConfig::default(),
             settings: Vec::new(),
+            needs: Vec::new(),
+            client: None,
+            persist: None,
         };
         LaunchCtx {
             plan: Plan {

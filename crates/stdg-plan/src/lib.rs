@@ -2,6 +2,7 @@
 
 mod cascade;
 mod expand;
+mod storage;
 mod validate;
 
 use std::collections::BTreeMap;
@@ -12,6 +13,7 @@ use stdg_core::{
 };
 
 pub use cascade::{GlobalDefaults, ModeLayerDefaults, RunnerDefaults, resolve_config};
+pub use storage::{StorageSpec, pick as pick_storage};
 pub use validate::{assign_slots, check_capabilities, check_mandatory_slots, validate_plan};
 
 /// The final layer assignment: at most one layer per slot.
@@ -39,8 +41,18 @@ pub fn build_plan(
         .ok_or_else(|| CoreError::NoRunnerForTarget(config.target.clone()))?;
     let runner_id = runner.id();
 
+    if mode.needs.is_none() && game.needs.is_none() {
+        config.needs = runner_defaults
+            .modes
+            .get(mode_id)
+            .and_then(|m| m.needs.clone())
+            .unwrap_or_default();
+    }
+
     let env = |name: &str| std::env::var(name).ok();
-    let vars = expand::expand_config(&mut config, mode_id, &runner_id, &env)?;
+    let storage = storage::Storage::new(&global.storage, &env);
+    let storage_var = |name: &str| storage.get(name);
+    let vars = expand::expand_config(&mut config, mode_id, &runner_id, &env, &storage_var)?;
 
     // Later tiers override earlier ones per slot; `saves` is always there.
     let mut tiers: [Vec<LayerRef>; 6] = [

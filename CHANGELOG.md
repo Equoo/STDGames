@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Clients (stores, emulators): a config with `[client]` (`running.process`,
+  `ready` file or command, `stop_timeout`) in `clients/`. `stdgames client
+  start|stop|status`; `needs = ["steam"]` on a game, mode or runner mode starts
+  it in the background first. `examples/clients/steam.toml` runs Steam in Conty
+  from scratch space.
+- `[persist]`: small files (logins, configs) copied from `dir` to a kept store
+  after and during the launch, and back before the next one.
+- `[storage.NAME]` in `defaults/global.toml` and `${storage.NAME}`: per-machine
+  locations, first usable candidate wins (`scratch`, `shared`, `data`).
+- `[saves] game_dir = "direct"` leaves the game dir writable, without overlay.
+- `conty` layer `host_dirs`: host dirs bound whole (e.g. `/goinfre`), for
+  paths outside the dirs Conty binds itself.
 - Game settings presets (`stdg-settings`): `[[settings]]` in a game config
   copies `files` and sets `ini` keys before every launch, on machines matching
   `match` (`hostname`, `machine_id`, `gpu_vendor`, `gpu_device`,

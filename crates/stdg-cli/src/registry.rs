@@ -53,6 +53,16 @@ pub(crate) fn build_registry() -> Registry {
             sandbox_level,
             base_dir: r.param("base_dir").map(PathBuf::from),
             userns,
+            host_dirs: r
+                .param("host_dirs")
+                .map(|s| {
+                    s.split(',')
+                        .map(str::trim)
+                        .filter(|d| !d.is_empty())
+                        .map(PathBuf::from)
+                        .collect()
+                })
+                .unwrap_or_default(),
         }))
     });
 
@@ -202,7 +212,7 @@ fn app_id(r: &LayerRef, c: &ResolvedConfig) -> Option<String> {
 }
 
 /// `$XDG_DATA_HOME` or `~/.local/share`.
-fn data_home() -> Option<PathBuf> {
+pub(crate) fn data_home() -> Option<PathBuf> {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
@@ -284,6 +294,7 @@ fn saves_layer(c: &ResolvedConfig) -> LayerResult {
 
     Ok(Box::new(SavesLayer {
         game_root: c.root.clone(),
+        game_dir: c.saves.game_dir,
         os,
         saves,
         profile,
@@ -371,6 +382,9 @@ mod tests {
             env: BTreeMap::new(),
             saves: stdg_core::SavesConfig::default(),
             settings: Vec::new(),
+            needs: Vec::new(),
+            client: None,
+            persist: None,
         }
     }
 

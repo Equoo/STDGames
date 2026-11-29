@@ -315,6 +315,9 @@ fn ctx(root: &Path, run_kind: RunKind) -> LaunchCtx {
         env: BTreeMap::new(),
         saves: stdg_core::SavesConfig::default(),
         settings: Vec::new(),
+        needs: Vec::new(),
+        client: None,
+        persist: None,
     };
     LaunchCtx {
         plan: Plan {
@@ -338,6 +341,7 @@ fn ctx(root: &Path, run_kind: RunKind) -> LaunchCtx {
 fn layer(store: &Path, profile: &str, rules: &[&str]) -> SavesLayer {
     SavesLayer {
         game_root: PathBuf::from("/games/game"),
+        game_dir: stdg_core::GameDir::Overlay,
         os: Os::Windows,
         saves: GameSaves::new(store, "game").expect("valid game"),
         profile: name(profile),

@@ -22,6 +22,7 @@ mod fs_util;
 mod layer;
 mod location;
 mod manifest;
+pub mod persist;
 mod profile;
 
 pub use error::SavesError;

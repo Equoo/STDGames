@@ -456,6 +456,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stdg-core",
+ "tempfile",
 ]
 
 [[package]]

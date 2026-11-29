@@ -1,8 +1,10 @@
 //! `stdgames`: debug CLI for the `STDGames` launch runtime.
 
+mod client;
 mod defaults;
 mod explain;
 mod loading;
+mod persist;
 mod registry;
 mod run;
 mod saves;
@@ -15,7 +17,7 @@ use clap::{Parser, Subcommand};
 use crate::run::Program;
 
 pub(crate) const GAME_HELP: &str =
-    "Game id: looks up games/<id>.toml, then examples/games/<id>.toml";
+    "Game id: looks up <id>.toml in games/, clients/, examples/games/, examples/clients/";
 pub(crate) const MODE_HELP: &str = "Mode id: must be declared and enabled in the game's config";
 pub(crate) const PROFILE_HELP: &str =
     "Save profile for this launch (default: the game's current one)";
@@ -64,6 +66,11 @@ enum Command {
         #[command(subcommand)]
         command: settings::SettingsCommand,
     },
+    /// Stores and tools games depend on (Steam, emulators...).
+    Client {
+        #[command(subcommand)]
+        command: client::ClientCommand,
+    },
 }
 
 fn main() -> ExitCode {
@@ -90,6 +97,7 @@ fn main() -> ExitCode {
         }
         Command::Saves { command } => saves::run(command).map(|()| ExitCode::SUCCESS),
         Command::Settings { command } => settings::run(command).map(|()| ExitCode::SUCCESS),
+        Command::Client { command } => client::run(command).map(|()| ExitCode::SUCCESS),
     };
 
     result.unwrap_or_else(|e| {

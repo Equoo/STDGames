@@ -1,0 +1,45 @@
+# The Steam client, run in Conty from scratch space: nothing installed on the
+# machine, nothing big in the home. Only the login and user config are kept
+# ([persist], a few hundred KB). Start it alone with `stdgames client start steam`;
+# modes with `needs = ["steam"]` start it when it is not running.
+target = { kind = "native-linux" }
+root = "${storage.scratch}/clients/steam"
+# Conty's Steam bootstrapper: installs the client in $HOME on first start.
+executable = "/usr/bin/steam"
+args = []
+
+[env]
+HOME = "${game.root}/home"
+XDG_DATA_HOME = "${game.root}/home/.local/share"
+XDG_CONFIG_HOME = "${game.root}/home/.config"
+XDG_CACHE_HOME = "${game.root}/home/.cache"
+
+# Steam updates itself in its dir: no overlay into the home.
+[saves]
+game_dir = "direct"
+
+[client]
+running = { process = "${game.root}/home/.local/share/Steam/" }
+# Ready once logged in: every connection_log.txt line starts with the state,
+# e.g. `[2026-11-29 03:13:21] [Logged On, 4, 7] ...`. Long timeout for the first login.
+ready = { command = [
+	"sh", "-c", 'grep "^\[" "$$0" | tail -n 1 | grep -qF "] [Logged On,"',
+	"${game.root}/home/.local/share/Steam/logs/connection_log.txt",
+], timeout = 600 }
+
+[persist]
+dir = "${game.root}/home"
+paths = [
+	".local/share/Steam/config/loginusers.vdf",
+	".local/share/Steam/config/config.vdf",
+	".local/share/Steam/local.vdf",
+	".local/share/Steam/userdata/*/config",
+]
+
+[modes.default]
+enabled = true
+
+# Starts in the tray, without the main window.
+[modes.silent]
+enabled = true
+args = ["-silent"]

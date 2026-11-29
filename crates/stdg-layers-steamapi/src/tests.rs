@@ -24,6 +24,9 @@ fn test_ctx() -> LaunchCtx {
         env: BTreeMap::new(),
         saves: stdg_core::SavesConfig::default(),
         settings: Vec::new(),
+        needs: Vec::new(),
+        client: None,
+        persist: None,
     };
     let plan = Plan {
         game_id: config.game_id.clone(),

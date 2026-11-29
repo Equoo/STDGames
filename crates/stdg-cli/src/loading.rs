@@ -10,12 +10,15 @@ use stdg_registry::Registry;
 use crate::defaults::{load_global_defaults, load_runner_defaults};
 use crate::registry::build_registry;
 
+/// Where game and client configs are looked up, in order.
+pub(crate) const CONFIG_DIRS: [&str; 4] =
+    ["games", "clients", "examples/games", "examples/clients"];
+
 fn find_game_config(game_id: &GameId) -> Option<PathBuf> {
-    let candidates = [
-        PathBuf::from("games").join(format!("{}.toml", game_id.0)),
-        PathBuf::from("examples/games").join(format!("{}.toml", game_id.0)),
-    ];
-    candidates.into_iter().find(|p| p.is_file())
+    CONFIG_DIRS
+        .iter()
+        .map(|dir| PathBuf::from(dir).join(format!("{}.toml", game_id.0)))
+        .find(|p| p.is_file())
 }
 
 /// `profile` overrides the game's `[saves] profile` and current profile.
@@ -29,7 +32,8 @@ pub(crate) fn load_plan(
 
     let config_path = find_game_config(&game_id).with_context(|| {
         format!(
-            "no config file found for game `{game_id}` (looked in ./games and ./examples/games)"
+            "no config file found for `{game_id}` (looked in {})",
+            CONFIG_DIRS.map(|d| format!("./{d}")).join(", ")
         )
     })?;
     let raw = std::fs::read_to_string(&config_path)

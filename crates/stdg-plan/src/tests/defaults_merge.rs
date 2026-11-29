@@ -14,6 +14,7 @@ fn runner_defaults_for(mode: &str, layers: &[LayerRef]) -> RunnerDefaults {
         mode_id(mode),
         ModeLayerDefaults {
             layers: layers.to_vec(),
+            needs: None,
         },
     );
     RunnerDefaults {

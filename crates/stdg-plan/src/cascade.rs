@@ -21,6 +21,9 @@ pub struct GlobalDefaults {
     /// Layers applied to every mode of every game.
     #[serde(default)]
     pub baseline_layers: Vec<LayerRef>,
+    /// Named locations for `${storage.NAME}`.
+    #[serde(default)]
+    pub storage: BTreeMap<String, crate::StorageSpec>,
 }
 
 /// Runner-level defaults.
@@ -46,6 +49,8 @@ pub struct ModeLayerDefaults {
     /// The layers, at most one per slot.
     #[serde(default)]
     pub layers: Vec<LayerRef>,
+    /// Clients this mode needs, unless the game sets its own.
+    pub needs: Option<Vec<String>>,
 }
 
 impl RunnerDefaults {
@@ -111,5 +116,12 @@ pub fn resolve_config(
         env,
         saves: game.saves.clone().unwrap_or_default(),
         settings: game.settings.clone().unwrap_or_default(),
+        needs: mode
+            .needs
+            .clone()
+            .or_else(|| game.needs.clone())
+            .unwrap_or_default(),
+        client: game.client.clone(),
+        persist: game.persist.clone(),
     })
 }

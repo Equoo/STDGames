@@ -24,6 +24,8 @@ pub trait CloudSync: Send + Sync + std::fmt::Debug {
 pub struct SavesLayer {
     /// The game dir, overlaid so writes land in the profile.
     pub game_root: PathBuf,
+    /// `Direct` leaves the game dir as is.
+    pub game_dir: stdg_core::GameDir,
     /// The OS the game runs as.
     pub os: Os,
     /// This game's profiles.
@@ -152,14 +154,17 @@ impl Layer for SavesLayer {
     }
 
     fn container_needs(&self, ctx: &LaunchCtx) -> Vec<Binding> {
-        let mut needs = vec![Binding {
-            source: PathValue::Host(self.game_root.clone()),
-            mode: BindMode::Overlay {
-                upper: self.saves.root_upper(&self.profile),
-                work: self.saves.root_work(&self.profile),
-            },
-            purpose: BindPurpose(format!("saves-root ({})", self.profile)),
-        }];
+        let mut needs = Vec::new();
+        if self.game_dir == stdg_core::GameDir::Overlay {
+            needs.push(Binding {
+                source: PathValue::Host(self.game_root.clone()),
+                mode: BindMode::Overlay {
+                    upper: self.saves.root_upper(&self.profile),
+                    work: self.saves.root_work(&self.profile),
+                },
+                purpose: BindPurpose(format!("saves-root ({})", self.profile)),
+            });
+        }
         for bind in self.binds(ctx) {
             needs.push(Binding {
                 source: PathValue::Translated {

@@ -27,6 +27,9 @@ fn test_ctx(root: PathBuf) -> LaunchCtx {
         env: BTreeMap::new(),
         saves: stdg_core::SavesConfig::default(),
         settings: Vec::new(),
+        needs: Vec::new(),
+        client: None,
+        persist: None,
     };
     let plan = Plan {
         game_id: config.game_id.clone(),
@@ -484,4 +487,31 @@ fn two_writable_overlays_on_one_dir_are_an_error() {
     ctx.bindings.push(root_upper("/a"));
     ctx.bindings.push(root_upper("/b"));
     assert!(wrap_args(&ctx).is_err());
+}
+
+#[test]
+fn existing_host_dirs_are_bound_whole() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ctx = test_ctx(PathBuf::from("/nonexistent-game-root"));
+    let layer = ContyLayer {
+        host_dirs: vec![
+            dir.path().to_path_buf(),
+            PathBuf::from("/nonexistent-host-dir"),
+        ],
+        ..ContyLayer::new()
+    };
+    let spec = layer
+        .wrap(
+            CommandSpec::new(PathValue::Host(PathBuf::from("/game/bin"))),
+            &ctx,
+        )
+        .expect("wrap ok")
+        .into_command();
+    let args: Vec<String> = spec.args.iter().map(stdg_core::ArgValue::render).collect();
+    let d = dir.path().to_string_lossy().into_owned();
+    assert!(
+        args.windows(3)
+            .any(|w| w == ["--bind", d.as_str(), d.as_str()])
+    );
+    assert!(!args.iter().any(|a| a == "/nonexistent-host-dir"));
 }

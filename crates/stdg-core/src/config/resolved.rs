@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::{
-    config::{SavesConfig, SettingsPreset},
+    config::{ClientConfig, PersistConfig, SavesConfig, SettingsPreset},
     ids::GameId,
     target::TargetKind,
 };
@@ -29,4 +29,10 @@ pub struct ResolvedConfig {
     pub saves: SavesConfig,
     /// Game settings presets, first matching one applied.
     pub settings: Vec<SettingsPreset>,
+    /// Clients started first, as `id` or `id:mode`.
+    pub needs: Vec<String>,
+    /// Set when this config is a client.
+    pub client: Option<ClientConfig>,
+    /// Small files kept across launches.
+    pub persist: Option<PersistConfig>,
 }

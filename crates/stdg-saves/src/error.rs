@@ -17,6 +17,9 @@ pub enum SavesError {
         #[source]
         source: std::io::Error,
     },
+    /// A `[persist]` path that leaves its dir.
+    #[error("{0}")]
+    Invalid(String),
     /// A profile or game name that is not a plain file name.
     #[error("invalid name {0:?}: use letters, digits, `.`, `_` or `-`, not starting with `.`")]
     InvalidName(String),

@@ -144,6 +144,9 @@ pub struct ContyLayer {
     pub base_dir: Option<PathBuf>,
     /// Lets Conty mount its image without setuid `fusermount3` (e.g. inside `JuNest`).
     pub userns: Option<UserNs>,
+    /// Host dirs bound whole when they exist (e.g. `/goinfre`); the image needs
+    /// an empty dir there, as its root is read-only.
+    pub host_dirs: Vec<PathBuf>,
 }
 
 impl ContyLayer {
@@ -155,6 +158,7 @@ impl ContyLayer {
             sandbox_level: None,
             base_dir: None,
             userns: None,
+            host_dirs: Vec::new(),
         }
     }
 
@@ -166,6 +170,7 @@ impl ContyLayer {
             sandbox_level: None,
             base_dir: None,
             userns: None,
+            host_dirs: Vec::new(),
         }
     }
 
@@ -270,6 +275,11 @@ impl Layer for ContyLayer {
             spec.push_arg_literal(userns.uid.to_string());
             spec.push_arg_literal("--gid");
             spec.push_arg_literal(userns.gid.to_string());
+        }
+        for dir in self.host_dirs.iter().filter(|d| d.is_dir()) {
+            spec.push_arg_literal("--bind");
+            spec.push_arg_path(PathValue::Host(dir.clone()));
+            spec.push_arg_path(PathValue::Host(dir.clone()));
         }
         let root = &ctx.plan.config.root;
         let overlays = overlay_mounts(&ctx.bindings).map_err(|reason| CoreError::LayerFailure {

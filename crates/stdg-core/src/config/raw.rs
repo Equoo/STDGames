@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 use serde::Deserialize;
 
 use crate::{
-    config::{SavesConfig, SettingsPreset},
+    config::{ClientConfig, PersistConfig, SavesConfig, SettingsPreset},
     ids::ModeId,
     layer::LayerRef,
     target::TargetKind,
@@ -32,6 +32,12 @@ pub struct PartialGameConfig {
     pub saves: Option<SavesConfig>,
     /// Game settings presets, first matching one applied.
     pub settings: Option<Vec<SettingsPreset>>,
+    /// Clients started before every mode, e.g. `["steam"]`.
+    pub needs: Option<Vec<String>>,
+    /// Makes this config a client other modes can need.
+    pub client: Option<ClientConfig>,
+    /// Small files kept across launches.
+    pub persist: Option<PersistConfig>,
     /// Per-mode overrides.
     pub modes: Option<BTreeMap<ModeId, PartialModeConfig>>,
 }
@@ -47,4 +53,6 @@ pub struct PartialModeConfig {
     pub args: Option<Vec<String>>,
     /// Environment variables merged over the game's.
     pub env: Option<BTreeMap<String, String>>,
+    /// Clients this mode needs; replaces the game's list.
+    pub needs: Option<Vec<String>>,
 }

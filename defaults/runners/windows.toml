@@ -7,9 +7,10 @@ layers = [
 	{ id = "proton", params = { version = "11.0", proton_path = "${launcher.cwd}/examples/protons/11.0", prefix_path = "/tmp/feur/prefix" } },
 ]
 
-# Native Steam API.
+# Native Steam API; starts the Steam client first (clients/steam.toml).
 [modes.steam]
 layers = [{ id = "steamapi-native" }]
+needs = ["steam"]
 
 # Replaces steam_api64.dll / steam_api.dll; add `overlay_dir` to also overlay files.
 [modes.steamemu]
