@@ -162,6 +162,17 @@ pub(crate) fn expand_config<'a>(
     for path in &mut config.saves.paths {
         *path = expand_at(path, &vars, "saves.paths")?;
     }
+    for preset in &mut config.settings {
+        let at = |what: &str| format!("settings {}, {what}", preset.name);
+        for file in &mut preset.files {
+            file.from = PathBuf::from(expand_at(&path_str(&file.from), &vars, at("from"))?);
+            file.to = expand_at(&file.to, &vars, at("to"))?;
+        }
+        for ini in &mut preset.ini {
+            ini.path = expand_at(&ini.path, &vars, at("path"))?;
+            ini.value = expand_at(&ini.value, &vars, at("value"))?;
+        }
+    }
     Ok(vars)
 }
 
@@ -276,6 +287,20 @@ mod tests {
                 paths: vec!["<winAppData>/${game.id}".to_string()],
                 ..Default::default()
             },
+            settings: vec![stdg_core::SettingsPreset {
+                name: "low".to_string(),
+                files: vec![stdg_core::FileSetting {
+                    from: PathBuf::from("${game.root}/low.cfg"),
+                    to: "<base>/${game.id}.cfg".to_string(),
+                }],
+                ini: vec![stdg_core::IniSetting {
+                    path: "<base>/game.ini".to_string(),
+                    section: None,
+                    key: "Quality".to_string(),
+                    value: "${mode.id}".to_string(),
+                }],
+                ..Default::default()
+            }],
         };
         let vars = expand_config(
             &mut config,
@@ -289,6 +314,13 @@ mod tests {
         assert_eq!(config.command_prefix, vec!["/home/u/bin/wrap"]);
         assert_eq!(config.env["SAVE"], "/srv/games/repo/save");
         assert_eq!(config.saves.paths, vec!["<winAppData>/repo"]);
+        let preset = &config.settings[0];
+        assert_eq!(
+            preset.files[0].from,
+            PathBuf::from("/srv/games/repo/low.cfg")
+        );
+        assert_eq!(preset.files[0].to, "<base>/repo.cfg");
+        assert_eq!(preset.ini[0].value, "steam");
 
         let mut r = LayerRef::new("proton").with_param("prefix_path", "${game.root}/pfx");
         expand_layer_ref(&mut r, &vars).expect("expands");

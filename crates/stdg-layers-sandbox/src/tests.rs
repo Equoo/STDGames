@@ -26,6 +26,7 @@ fn test_ctx(root: PathBuf) -> LaunchCtx {
         command_prefix: vec![],
         env: BTreeMap::new(),
         saves: stdg_core::SavesConfig::default(),
+        settings: Vec::new(),
     };
     let plan = Plan {
         game_id: config.game_id.clone(),

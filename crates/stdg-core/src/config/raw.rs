@@ -2,7 +2,12 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::Deserialize;
 
-use crate::{config::SavesConfig, ids::ModeId, layer::LayerRef, target::TargetKind};
+use crate::{
+    config::{SavesConfig, SettingsPreset},
+    ids::ModeId,
+    layer::LayerRef,
+    target::TargetKind,
+};
 
 /// One tier of the config cascade.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -25,6 +30,8 @@ pub struct PartialGameConfig {
     pub layers: Option<Vec<LayerRef>>,
     /// Save locations and profile.
     pub saves: Option<SavesConfig>,
+    /// Game settings presets, first matching one applied.
+    pub settings: Option<Vec<SettingsPreset>>,
     /// Per-mode overrides.
     pub modes: Option<BTreeMap<ModeId, PartialModeConfig>>,
 }

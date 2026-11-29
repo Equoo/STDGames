@@ -19,6 +19,7 @@ fn ctx() -> LaunchCtx {
         command_prefix: vec![],
         env: BTreeMap::new(),
         saves: stdg_core::SavesConfig::default(),
+        settings: Vec::new(),
     };
     LaunchCtx {
         plan: Plan {

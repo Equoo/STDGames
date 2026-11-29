@@ -38,7 +38,10 @@ pub use binding::{BindMode, BindPurpose, Binding, PathValue};
 pub use capability::{Capability, CapabilitySet};
 pub use catalog::{LayerCatalog, RunnerCatalog};
 pub use command::{ArgValue, CommandSpec, EnvValue, PathListSeparator};
-pub use config::{PartialGameConfig, PartialModeConfig, ResolvedConfig, SavesConfig};
+pub use config::{
+    FileSetting, HostMatch, IniSetting, PartialGameConfig, PartialModeConfig, ResolvedConfig,
+    SavesConfig, SettingsPreset,
+};
 pub use ctx::{LaunchCtx, RunKind, SessionInfo, WinePrefix};
 pub use error::{ConfigError, CoreError, Diagnostic, Result, Severity};
 pub use guard::SessionGuard;

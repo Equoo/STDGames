@@ -48,7 +48,7 @@ pub(crate) fn load_plan(
         None => RunnerDefaults::default(),
     };
 
-    let plan = build_plan(
+    let mut plan = build_plan(
         &game_id,
         &mode_id,
         &global_defaults,
@@ -58,6 +58,22 @@ pub(crate) fn load_plan(
         &registry,
     )
     .with_context(|| format!("planning game `{game_id}` in mode `{mode_id}`"))?;
+
+    // Preset files are relative to the game config's dir.
+    let config_dir = std::path::absolute(&config_path)?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    for file in plan
+        .config
+        .settings
+        .iter_mut()
+        .flat_map(|p| p.files.iter_mut())
+    {
+        if file.from.is_relative() {
+            file.from = config_dir.join(&file.from);
+        }
+    }
 
     Ok((registry, plan))
 }

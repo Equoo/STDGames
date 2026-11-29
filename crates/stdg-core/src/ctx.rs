@@ -78,6 +78,7 @@ mod tests {
             command_prefix: vec![],
             env: BTreeMap::new(),
             saves: crate::SavesConfig::default(),
+            settings: Vec::new(),
         };
         LaunchCtx {
             plan: Plan {

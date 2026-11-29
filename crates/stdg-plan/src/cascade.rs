@@ -110,5 +110,6 @@ pub fn resolve_config(
         command_prefix,
         env,
         saves: game.saves.clone().unwrap_or_default(),
+        settings: game.settings.clone().unwrap_or_default(),
     })
 }

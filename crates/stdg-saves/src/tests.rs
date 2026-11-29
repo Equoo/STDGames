@@ -314,6 +314,7 @@ fn ctx(root: &Path, run_kind: RunKind) -> LaunchCtx {
         command_prefix: vec![],
         env: BTreeMap::new(),
         saves: stdg_core::SavesConfig::default(),
+        settings: Vec::new(),
     };
     LaunchCtx {
         plan: Plan {
@@ -457,4 +458,84 @@ fn a_live_launch_holds_the_lock_until_its_guard_drops() {
     assert!(l.prepare(&mut cx).is_err(), "second launch refused");
     drop(guard);
     assert!(l.prepare(&mut cx).is_ok());
+}
+
+#[test]
+fn windows_paths_match_existing_dirs_ignoring_case() {
+    let host = tempfile::tempdir().expect("tempdir");
+    let prefix = WinePrefix {
+        drive_c: host.path().join("drive_c"),
+        user: "steamuser".to_string(),
+    };
+    let low = prefix.user_dir().join("AppData/LocalLow");
+    std::fs::create_dir_all(low.join("semiwork/REPO")).expect("mkdir");
+    let cx = PathContext {
+        wine: Some(prefix),
+        ..windows_cx()
+    };
+
+    assert_eq!(
+        resolve("<winLocalAppDataLow>/semiwork/Repo/*.es3", &cx),
+        Location::Bind {
+            guest: low.join("semiwork/REPO"),
+            store_rel: PathBuf::from("winLocalAppDataLow/semiwork/Repo"),
+        }
+    );
+    assert_eq!(
+        crate::literal_path(
+            "<winLocalAppDataLow>/SemiWork/repo/New/a.ini",
+            &cx,
+            Path::new("/g")
+        ),
+        Ok(low.join("semiwork/REPO/New/a.ini"))
+    );
+    // Linux paths stay exact.
+    let linux = PathContext {
+        home: Some(host.path().to_path_buf()),
+        ..linux_cx()
+    };
+    std::fs::create_dir_all(host.path().join("Game")).expect("mkdir");
+    assert_eq!(
+        crate::literal_path("<home>/game/x", &linux, Path::new("/g")),
+        Ok(host.path().join("game/x"))
+    );
+}
+
+#[test]
+fn an_empty_profile_dir_still_adopts_saves_in_other_case() {
+    let store = tempfile::tempdir().expect("tempdir");
+    let host = tempfile::tempdir().expect("tempdir");
+    let prefix = prefix_with_old_save(host.path());
+    // Left by a launch that bound the dir before any save existed.
+    let stored = store.path().join("game/default/paths/winAppData/studio");
+    std::fs::create_dir_all(&stored).expect("mkdir");
+
+    let mut cx = ctx(Path::new("/games/game"), RunKind::Live);
+    cx.wine_prefix = Some(prefix);
+    layer(store.path(), "default", &["<winAppData>/studio"])
+        .prepare(&mut cx)
+        .expect("prepare");
+    assert_eq!(
+        std::fs::read_to_string(stored.join("old.sav")).expect("adopted"),
+        "old"
+    );
+}
+
+#[test]
+fn a_dir_with_content_beats_an_empty_one_of_another_case() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir_all(dir.path().join("semiwork/Repo")).expect("mkdir");
+    std::fs::create_dir_all(dir.path().join("semiwork/REPO")).expect("mkdir");
+    std::fs::write(dir.path().join("semiwork/REPO/save.es3"), "x").expect("write");
+    assert_eq!(
+        crate::location::join_ignoring_case(dir.path(), &["semiwork", "Repo"]),
+        dir.path().join("semiwork/REPO")
+    );
+    // Both empty: the exact spelling.
+    std::fs::create_dir_all(dir.path().join("a/X")).expect("mkdir");
+    std::fs::create_dir_all(dir.path().join("a/x")).expect("mkdir");
+    assert_eq!(
+        crate::location::join_ignoring_case(dir.path(), &["a", "x"]),
+        dir.path().join("a/x")
+    );
 }

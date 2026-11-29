@@ -87,7 +87,9 @@ impl SavesLayer {
         }
         for bind in binds {
             let stored = self.saves.path_dir(&self.profile, &bind.store_rel);
-            if !stored.exists() {
+            // An empty dir holds nothing yet, e.g. from a launch before the save existed.
+            let unused = std::fs::read_dir(&stored).map_or(true, |mut d| d.next().is_none());
+            if unused {
                 // The default profile adopts saves made before the save manager.
                 if self.profile.is_default() && bind.guest.is_dir() {
                     tracing::info!(

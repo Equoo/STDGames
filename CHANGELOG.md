@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Game settings presets (`stdg-settings`): `[[settings]]` in a game config
+  copies `files` and sets `ini` keys before every launch, on machines matching
+  `match` (`hostname`, `machine_id`, `gpu_vendor`, `gpu_device`,
+  `kernel_at_least`, `kernel_below`); first match wins. Targets follow the
+  launch's mounts (save profile, game dir overlay). `stdgames settings show|capture`.
 - Save profiles (`stdg-saves`): save locations from the Ludusavi manifest and
   `[saves] paths`, bind-mounted from `~/.local/share/stdgames/saves/<game>/<profile>`.
   `stdgames saves update-manifest|list|new|use|export|import`, and `--profile`
@@ -51,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Save and settings paths of Windows games match the prefix's dirs ignoring
+  case, like Wine (`semiwork/Repo` binds over `semiwork/REPO`); the default
+  profile also adopts saves when its dir exists but is empty.
 - `steamapi-emu`: `target_lib_relpath` was ignored when searching the game
   root for the library to replace.
 - Supervision: failing to enable the subreaper fallback was silently ignored.

@@ -61,6 +61,16 @@ impl PathContext {
         }
     }
 
+    /// `base/parts`; Windows names match existing entries ignoring case.
+    fn join(&self, base: &Path, parts: &[&str]) -> PathBuf {
+        match self.os {
+            Os::Windows => join_ignoring_case(base, parts),
+            Os::Linux => parts
+                .iter()
+                .fold(base.to_path_buf(), |p, part| p.join(part)),
+        }
+    }
+
     /// The OS user name the game sees.
     fn user(&self) -> Option<String> {
         match (self.os, &self.wine) {
@@ -111,6 +121,43 @@ pub enum Location {
     Skipped(String),
 }
 
+/// The exact path, as the game sees it, of `path`; `<base>` is `game_root`. No globs.
+pub fn literal_path(path: &str, cx: &PathContext, game_root: &Path) -> Result<PathBuf, String> {
+    let mut parts = path.split(['/', '\\']).filter(|p| !p.is_empty());
+    let first = parts.next().ok_or("empty path")?;
+    let placeholder = first
+        .strip_prefix('<')
+        .and_then(|p| p.strip_suffix('>'))
+        .ok_or_else(|| format!("{path:?} does not start with a placeholder"))?;
+    let mut out = match placeholder {
+        "base" => game_root.to_path_buf(),
+        _ => cx
+            .root(placeholder)
+            .ok_or_else(|| format!("<{placeholder}> means nothing for this game"))?,
+    };
+    let user = cx.user();
+    let mut literal = Vec::new();
+    for part in parts {
+        let part = match (part, &user) {
+            ("<osUserName>", Some(user)) => user.as_str(),
+            _ => part,
+        };
+        if part.contains(['*', '?', '[', '{', '<'])
+            || Path::new(part)
+                .components()
+                .any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return Err(format!("{path:?}: {part:?} is not a plain name"));
+        }
+        literal.push(part);
+    }
+    if literal.is_empty() {
+        return Err(format!("{path:?} names no file"));
+    }
+    out = cx.join(&out, &literal);
+    Ok(out)
+}
+
 /// Resolves one rule. Globs are cut off: the dir before the first one is bound.
 pub fn resolve(rule: &str, cx: &PathContext) -> Location {
     let mut parts = rule.split(['/', '\\']).filter(|p| !p.is_empty());
@@ -153,7 +200,39 @@ pub fn resolve(rule: &str, cx: &PathContext) -> Location {
 
     let rel: PathBuf = literal.iter().collect();
     Location::Bind {
-        guest: root.join(&rel),
+        guest: cx.join(&root, &literal),
         store_rel: Path::new(placeholder).join(rel),
     }
+}
+
+/// `base` joined with `parts`, each matched case-insensitively to an existing
+/// entry, as Wine does; the first missing part and the rest are kept as is.
+/// Among names differing only by case, a non-empty one beats an empty one
+/// (e.g. a mount point left next to the real dir).
+pub(crate) fn join_ignoring_case(base: &Path, parts: &[&str]) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        let wanted = part.to_lowercase();
+        let mut found: Vec<std::ffi::OsString> = std::fs::read_dir(&out)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| e.file_name())
+                    .filter(|n| n.to_str().is_some_and(|n| n.to_lowercase() == wanted))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Non-empty first, then the exact spelling.
+        found.sort_by_key(|n| (is_empty_dir(&out.join(n)), n.as_os_str() != *part));
+        let Some(name) = found.first() else {
+            out.extend(&parts[i..]);
+            return out;
+        };
+        out.push(name);
+    }
+    out
+}
+
+fn is_empty_dir(path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
 }

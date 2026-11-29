@@ -2,7 +2,7 @@
 
 use stdg_core::{
     Binding, CommandSpec, CoreError, LaunchCtx, LayerCatalog, Outcome, RunnerCatalog, SessionGuard,
-    Severity,
+    Severity, WinePrefix,
 };
 use stdg_registry::Registry;
 
@@ -17,6 +17,8 @@ pub struct PipelineOutput {
     pub bindings: Vec<Binding>,
     /// Dropping these runs every layer's cleanup.
     pub guards: Vec<Box<dyn SessionGuard>>,
+    /// The Wine prefix a compat layer set up, if any.
+    pub wine_prefix: Option<WinePrefix>,
 }
 
 /// Runs every layer of `ctx.plan`, innermost first.
@@ -77,5 +79,6 @@ pub fn run_pipeline(registry: &Registry, mut ctx: LaunchCtx) -> Result<PipelineO
         outcome: Outcome::Direct(spec),
         bindings: ctx.bindings,
         guards,
+        wine_prefix: ctx.wine_prefix,
     })
 }

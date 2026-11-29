@@ -18,3 +18,12 @@ enabled = true
 
 [modes.onlinefix]
 enabled = true
+
+# Graphics presets per machine, written before every launch; first match wins.
+# Tune the game once on a machine, then: stdgames settings capture --game repo --mode steamemu --preset rx6500
+[[settings]]
+name = "rx6500"
+match = { gpu_device = "0x743f" }
+files = [
+	{ from = "settings/repo/rx6500/SettingsData.es3", to = "<winLocalAppDataLow>/semiwork/REPO/SettingsData.es3" },
+]

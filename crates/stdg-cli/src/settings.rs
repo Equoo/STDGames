@@ -1,0 +1,143 @@
+//! `stdgames settings ...` and the settings step of `run` / `explain`.
+
+use anyhow::Context as _;
+use clap::Subcommand;
+use stdg_core::{Binding, LaunchCtx, Plan, RunKind, WinePrefix};
+use stdg_saves::{Os, PathContext};
+use stdg_settings::{Action, HostFacts, SettingsError, Write};
+
+use crate::loading::load_plan;
+use crate::{GAME_HELP, MODE_HELP, PROFILE_HELP};
+
+/// `stdgames settings` subcommands.
+#[derive(Debug, Subcommand)]
+pub(crate) enum SettingsCommand {
+    /// Print this machine's facts and the preset a game would use here.
+    Show {
+        #[arg(long, help = GAME_HELP)]
+        game: String,
+        #[arg(long, help = MODE_HELP)]
+        mode: String,
+    },
+    /// Copy the game's current files into a preset's `from` files.
+    Capture {
+        #[arg(long, help = GAME_HELP)]
+        game: String,
+        #[arg(long, help = MODE_HELP)]
+        mode: String,
+        /// The preset to update.
+        #[arg(long)]
+        preset: String,
+        #[arg(long, help = PROFILE_HELP)]
+        profile: Option<String>,
+    },
+}
+
+/// The preset for this machine (or `name`) and its writes.
+pub(crate) fn resolve(
+    plan: &Plan,
+    bindings: &[Binding],
+    wine: Option<WinePrefix>,
+    name: Option<&str>,
+) -> Result<Option<(String, Vec<Write>)>, SettingsError> {
+    let presets = &plan.config.settings;
+    let preset = match name {
+        Some(name) => Some(
+            presets
+                .iter()
+                .find(|p| p.name == name)
+                .ok_or_else(|| SettingsError::NoSuchPreset(name.to_string()))?,
+        ),
+        None => stdg_settings::select(presets, &HostFacts::detect())?,
+    };
+    let Some(preset) = preset else {
+        return Ok(None);
+    };
+    let cx = PathContext::from_env(Os::of(&plan.target), wine);
+    let writes = stdg_settings::plan(preset, &cx, &plan.config.root, bindings)?;
+    Ok(Some((preset.name.clone(), writes)))
+}
+
+#[expect(clippy::print_stdout, reason = "user-facing CLI output")]
+pub(crate) fn print_writes(writes: &[Write]) {
+    for w in writes {
+        match &w.action {
+            Action::Copy { from } => println!("  {} <- {}", w.file.guest.display(), from.display()),
+            Action::Ini(keys) => {
+                println!("  {}", w.file.guest.display());
+                for k in keys {
+                    let section = k
+                        .section
+                        .as_deref()
+                        .map(|s| format!("[{s}] "))
+                        .unwrap_or_default();
+                    println!("    {section}{}={}", k.key, k.value);
+                }
+            }
+        }
+        if w.file.write != w.file.guest {
+            println!("    (written to {})", w.file.write.display());
+        }
+    }
+}
+
+/// Runs a settings subcommand.
+#[expect(clippy::print_stdout, reason = "user-facing CLI output")]
+pub(crate) fn run(command: SettingsCommand) -> anyhow::Result<()> {
+    match command {
+        SettingsCommand::Show { game, mode } => {
+            let facts = HostFacts::detect();
+            println!("hostname:   {}", facts.hostname);
+            println!("machine_id: {}", facts.machine_id);
+            println!("kernel:     {}", facts.kernel);
+            for gpu in &facts.gpus {
+                println!(
+                    "gpu:        vendor 0x{:04x} device 0x{:04x}",
+                    gpu.vendor, gpu.device
+                );
+            }
+            let (_, plan) = load_plan(&game, &mode, None)?;
+            let names: Vec<&str> = plan
+                .config
+                .settings
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect();
+            println!(
+                "presets:    {}",
+                if names.is_empty() {
+                    "none".to_string()
+                } else {
+                    names.join(", ")
+                }
+            );
+            match stdg_settings::select(&plan.config.settings, &facts)? {
+                Some(p) => println!("selected:   {}", p.name),
+                None => println!("selected:   none"),
+            }
+            Ok(())
+        }
+        SettingsCommand::Capture {
+            game,
+            mode,
+            preset,
+            profile,
+        } => {
+            let (registry, plan) = load_plan(&game, &mode, profile)?;
+            let ctx = LaunchCtx {
+                plan: plan.clone(),
+                session: stdg_exec::new_session_info(&std::env::temp_dir()),
+                bindings: Vec::new(),
+                run_kind: RunKind::DryRun,
+                wine_prefix: None,
+            };
+            let output = stdg_exec::run_pipeline(&registry, ctx)?;
+            let (_, writes) = resolve(&plan, &output.bindings, output.wine_prefix, Some(&preset))?
+                .context("no preset selected")?;
+            for saved in stdg_settings::capture(&writes)? {
+                println!("saved {}", saved.display());
+            }
+            Ok(())
+        }
+    }
+}

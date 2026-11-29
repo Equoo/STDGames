@@ -193,6 +193,7 @@ pub fn base_game(target: TargetKind) -> PartialGameConfig {
         env: None,
         layers: None,
         saves: None,
+        settings: None,
         modes: None,
     }
 }

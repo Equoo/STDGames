@@ -6,6 +6,7 @@ mod loading;
 mod registry;
 mod run;
 mod saves;
+mod settings;
 
 use std::process::ExitCode;
 
@@ -13,9 +14,11 @@ use clap::{Parser, Subcommand};
 
 use crate::run::Program;
 
-const GAME_HELP: &str = "Game id: looks up games/<id>.toml, then examples/games/<id>.toml";
-const MODE_HELP: &str = "Mode id: must be declared and enabled in the game's config";
-const PROFILE_HELP: &str = "Save profile for this launch (default: the game's current one)";
+pub(crate) const GAME_HELP: &str =
+    "Game id: looks up games/<id>.toml, then examples/games/<id>.toml";
+pub(crate) const MODE_HELP: &str = "Mode id: must be declared and enabled in the game's config";
+pub(crate) const PROFILE_HELP: &str =
+    "Save profile for this launch (default: the game's current one)";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -56,6 +59,11 @@ enum Command {
         #[command(subcommand)]
         command: saves::SavesCommand,
     },
+    /// Per-machine game settings presets.
+    Settings {
+        #[command(subcommand)]
+        command: settings::SettingsCommand,
+    },
 }
 
 fn main() -> ExitCode {
@@ -81,6 +89,7 @@ fn main() -> ExitCode {
             run::run(&game, &mode, profile, program).map(ExitCode::from)
         }
         Command::Saves { command } => saves::run(command).map(|()| ExitCode::SUCCESS),
+        Command::Settings { command } => settings::run(command).map(|()| ExitCode::SUCCESS),
     };
 
     result.unwrap_or_else(|e| {

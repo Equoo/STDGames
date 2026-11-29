@@ -8,6 +8,7 @@ use stdg_core::{LaunchCtx, RunKind};
 use stdg_exec::{DisplayCommand, run_pipeline, spawn_and_wait};
 
 use crate::loading::load_plan;
+use crate::settings;
 
 /// What to start at the core of the wrapped command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +46,14 @@ pub(crate) fn run(
         wine_prefix: None,
     };
 
+    let plan = ctx.plan.clone();
     let output = run_pipeline(&registry, ctx)?;
+    if let Some((name, writes)) =
+        settings::resolve(&plan, &output.bindings, output.wine_prefix.clone(), None)?
+    {
+        stdg_settings::apply(&writes)?;
+        println!("settings: {name} ({} files)", writes.len());
+    }
     let spec = output.outcome.into_command();
 
     println!("command: {}", DisplayCommand(&spec));

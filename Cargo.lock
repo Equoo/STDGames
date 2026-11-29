@@ -371,6 +371,7 @@ dependencies = [
  "stdg-runners-native",
  "stdg-runners-windows",
  "stdg-saves",
+ "stdg-settings",
  "tempfile",
  "toml",
  "tracing",
@@ -488,6 +489,16 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "stdg-settings"
+version = "0.1.0"
+dependencies = [
+ "stdg-core",
+ "stdg-saves",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

@@ -370,6 +370,7 @@ mod tests {
             command_prefix: vec![],
             env: BTreeMap::new(),
             saves: stdg_core::SavesConfig::default(),
+            settings: Vec::new(),
         }
     }
 

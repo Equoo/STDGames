@@ -120,6 +120,7 @@ fn plan_lists_only_filled_slots_innermost_first() {
         command_prefix: vec![],
         env: BTreeMap::new(),
         saves: crate::SavesConfig::default(),
+        settings: Vec::new(),
     };
     let mut slots = BTreeMap::new();
     slots.insert(Slot::Sandbox, LayerRef::new("conty"));

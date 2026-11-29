@@ -14,6 +14,7 @@ members = [
 	"crates/stdg-layers-steamapi",
 	"crates/stdg-layers-supervision",
 	"crates/stdg-saves",
+	"crates/stdg-settings",
 	"crates/stdg-cli",
 ]
 
@@ -37,6 +38,7 @@ stdg-layers-compat = { path = "crates/stdg-layers-compat" }
 stdg-layers-steamapi = { path = "crates/stdg-layers-steamapi" }
 stdg-layers-supervision = { path = "crates/stdg-layers-supervision" }
 stdg-saves = { path = "crates/stdg-saves" }
+stdg-settings = { path = "crates/stdg-settings" }
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

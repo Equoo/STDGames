@@ -1,6 +1,10 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use crate::{config::SavesConfig, ids::GameId, target::TargetKind};
+use crate::{
+    config::{SavesConfig, SettingsPreset},
+    ids::GameId,
+    target::TargetKind,
+};
 
 /// Config after cascade resolution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,4 +27,6 @@ pub struct ResolvedConfig {
     pub env: BTreeMap<String, String>,
     /// Save locations and profile.
     pub saves: SavesConfig,
+    /// Game settings presets, first matching one applied.
+    pub settings: Vec<SettingsPreset>,
 }

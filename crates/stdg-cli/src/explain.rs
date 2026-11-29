@@ -6,6 +6,7 @@ use stdg_core::{
 };
 
 use crate::loading::load_plan;
+use crate::settings;
 
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn run(
@@ -106,6 +107,16 @@ pub(crate) fn run(
             );
         }
         println!();
+    }
+
+    match settings::resolve(&plan, &ctx.bindings, ctx.wine_prefix.clone(), None) {
+        Ok(Some((name, writes))) => {
+            println!("settings preset: {name}");
+            settings::print_writes(&writes);
+            println!();
+        }
+        Ok(None) => {}
+        Err(e) => notes.push(format!("settings: {e}")),
     }
 
     if !notes.is_empty() {

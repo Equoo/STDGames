@@ -1,0 +1,17 @@
+{
+	"Settings" : {
+		"__type" : "SettingsSaveData,Assembly-CSharp",
+		"value" : {
+		"settingsValue" : {"MasterVolume":75,"MusicVolume":75,"SfxVolume":75,"ProximityVoice":75,"TextToSpeechVolume":75,"MicDevice":3,"MicVolume":100,"PushToTalk":0,"Resolution":0,"Fullscreen":0,"LightDistance":3,"Vsync":1,"Bloom":1,"ChromaticAberration":1,"Grain":1,"MotionBlur":1,"LensEffect":1,"GlitchLoop":1,"MaxFPS":144,"ShadowQuality":2,"ShadowDistance":3,"WindowMode":0,"RenderSize":2,"MirrorQuality":2,"Gamma":40,"ObjectShadowQuality":1,"Tips":1,"AimSensitivity":35,"CameraSmoothing":80,"CameraShake":100,"CameraNoise":100,"CameraAnimation":4,"PlayerNames":1,"AimInvertVertical":0,"Photosensitivity":0,"Arachnophobia":0,"RichPresence":2,"ItemUnequipAutoHold":0,"Cosmetics":1,"CustomTranslations":1,"RunsPlayed":0,"TutorialPlayed":0,"SplashScreenCount":1,"TutorialJumping":0,"TutorialSprinting":0,"TutorialSneaking":0,"TutorialHiding":0,"TutorialTumbling":0,"TutorialPushingAndPulling":0,"TutorialRotating":0,"TutorialReviving":0,"TutorialHealing":0,"TutorialCartHandling":0,"TutorialItemToggling":0,"TutorialInventoryFill":0,"TutorialMap":0,"TutorialChargingStation":0,"TutorialOnlyOneExtraction":0,"TutorialChat":0,"TutorialFinalExtraction":0,"TutorialMultipleExtractions":0,"TutorialExtractionReminder":0,"TutorialShop":0,"TutorialExpressions":0,"TutorialOvercharge1":0,"TutorialOvercharge2":0,"TutorialHeadSpectate":0,"TutorialEnemyElsa":0,"TutorialCosmeticWorldObject1":0,"TutorialCosmeticWorldObject2":0,"TutorialCosmeticShopMachine":0,"PopupCosmeticsColorAll":0,"PopupCosmeticsColorBody":0,"PopupCosmeticsColorCosmetics":0,"PopupCosmeticsRandomizeAll":0,"PopupCosmeticsRandomizeBody":0,"PopupCosmeticsRandomizeCosmetics":0,"PopupCosmeticsResetAll":0,"PopupCosmeticsResetBody":0,"PopupCosmeticsResetCosmetics":0
+		}
+	}
+	},
+	"PlayerBodyColor" : {
+		"__type" : "string",
+		"value" : "0"
+	},
+	"micDevice" : {
+		"__type" : "string",
+		"value" : ""
+	}
+}
