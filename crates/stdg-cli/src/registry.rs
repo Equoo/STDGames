@@ -27,9 +27,7 @@ pub(crate) fn build_registry() -> Registry {
 
     registry.register_runner(Box::new(NativeLinuxRunner));
     registry.register_runner(Box::new(WindowsRunner));
-    registry.register_runner(Box::new(EmulatorRunner::new(load_emulator_manifests(
-        Path::new("emulators"),
-    ))));
+    registry.register_runner(Box::new(EmulatorRunner::new(emulator_manifests())));
 
     register(&mut registry, "conty", |r, _| {
         let sandbox_level = r
@@ -368,6 +366,18 @@ fn bool_param(r: &LayerRef, param: &'static str, default: bool) -> Result<bool, 
 }
 
 /// Loads every `*.toml` emulator manifest in `dir`.
+/// Manifest dirs, the first match winning: local ones, then the examples.
+const EMULATOR_DIRS: [&str; 2] = ["emulators", "examples/emulators"];
+
+/// Every emulator manifest, in lookup order.
+pub(crate) fn emulator_manifests() -> Vec<EmulatorManifest> {
+    EMULATOR_DIRS
+        .iter()
+        .flat_map(|dir| load_emulator_manifests(Path::new(dir)))
+        .collect()
+}
+
+/// Sorted by file name, so the first match is stable.
 fn load_emulator_manifests(dir: &Path) -> Vec<EmulatorManifest> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -378,9 +388,10 @@ fn load_emulator_manifests(dir: &Path) -> Vec<EmulatorManifest> {
         }
     };
 
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
     let mut manifests = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
+    for path in paths {
         if path.extension().and_then(|e| e.to_str()) != Some("toml") {
             continue;
         }
@@ -421,6 +432,7 @@ mod tests {
             needs: Vec::new(),
             client: None,
             persist: None,
+            program: None,
         }
     }
 

@@ -4,7 +4,7 @@ mod manifest;
 
 use std::path::PathBuf;
 
-pub use manifest::EmulatorManifest;
+pub use manifest::{EmulatorManifest, IfRunning};
 
 use stdg_core::{CommandSpec, CoreError, LaunchCtx, PathValue, Runner, RunnerId, TargetKind};
 
@@ -20,7 +20,8 @@ impl EmulatorRunner {
         Self { manifests }
     }
 
-    fn manifest_for(&self, platform: &str) -> Option<&EmulatorManifest> {
+    /// The emulator a platform's games run with.
+    pub fn manifest_for(&self, platform: &str) -> Option<&EmulatorManifest> {
         self.manifests
             .iter()
             .find(|m| m.supports_platform(platform))
@@ -49,7 +50,17 @@ impl Runner for EmulatorRunner {
             .ok_or_else(|| CoreError::NoRunnerForTarget(ctx.plan.target.clone()))?;
 
         let rom_path = config.root.join(&config.executable);
-        let mut spec = CommandSpec::new(PathValue::Host(PathBuf::from(&manifest.binary)));
+        let binary = match &config.program {
+            Some(program) => program.clone(),
+            None if !manifest.binary.is_empty() => PathBuf::from(&manifest.binary),
+            None => {
+                return Err(CoreError::LayerFailure {
+                    layer: stdg_core::LayerId(manifest.id.clone()),
+                    reason: format!("emulator {} has no binary nor client", manifest.id),
+                });
+            }
+        };
+        let mut spec = CommandSpec::new(PathValue::Host(binary));
         for token in &manifest.args {
             if token == "{rom}" {
                 spec.push_arg_path(PathValue::Host(rom_path.clone()));

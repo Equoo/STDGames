@@ -2,6 +2,7 @@
 
 mod client;
 mod defaults;
+mod emulator;
 mod explain;
 mod loading;
 mod persist;

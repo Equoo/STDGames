@@ -82,6 +82,7 @@ mod tests {
             needs: Vec::new(),
             client: None,
             persist: None,
+            program: None,
         };
         LaunchCtx {
             plan: Plan {

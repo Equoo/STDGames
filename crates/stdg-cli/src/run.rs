@@ -54,6 +54,17 @@ pub(crate) fn run(
         std::fs::create_dir_all(&plan.config.root)?;
         client::setup(&plan.game_id.0, client)?;
     }
+    if let Some(emulator) = crate::emulator::client_for(&plan.config)? {
+        std::fs::create_dir_all(&emulator.config.root)?;
+        if let Some(config) = &emulator.config.client {
+            client::setup(&emulator.id, config)?;
+        }
+        if emulator.if_running == stdg_runners_emulator::IfRunning::Error
+            && client::is_running(&emulator.id)
+        {
+            anyhow::bail!("{} already runs; close it first", emulator.id);
+        }
+    }
     for var in CACHE_VARS {
         if let Some(dir) = plan.config.env.get(*var).filter(|d| d.starts_with('/')) {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {var} {dir}"))?;

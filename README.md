@@ -123,6 +123,9 @@ stdgames session end           # stops clients with stop_after = "session"
 - Epic games: `needs` Legendary through the windows runner's `epic` mode.
   Log in once with `stdgames client start legendary` in a terminal; the game
   sets its Epic app name: `[modes.epic] layers = [{ id = "epic", params = { app = "..." } }]`.
+- Emulators: a manifest in `emulators/` with `client = "mgba"` runs ROM games
+  (`target = { kind = "rom", value = "gba" }`) with that client's program,
+  home and kept files; `stdgames client start mgba` opens it alone.
 - `[persist]` stores hold logins: they are `0700`/`0600`, and live outside the
   save profiles, so `saves export` never includes them.
 

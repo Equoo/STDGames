@@ -89,6 +89,7 @@ fn ctx() -> LaunchCtx {
         needs: Vec::new(),
         client: None,
         persist: None,
+        program: None,
     };
     let mut slots = BTreeMap::new();
     slots.insert(Slot::Compat, LayerRef::new("wrap"));

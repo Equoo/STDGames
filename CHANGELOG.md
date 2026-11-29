@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Emulators as clients: an emulator manifest with `client = "<id>"` runs ROM
+  games with that client's program, env, `setup` and `persist` files, so the
+  emulator alone and with a game share configs and BIOS files;
+  `if_running = "new-instance" | "error"`. Manifests load from `emulators/`
+  then `examples/emulators/`, in name order. Examples: mGBA
+  (`examples/clients/mgba.toml`, AppImage unpacked in scratch),
+  `examples/emulators/mgba.toml`, `examples/games/gba-example.toml`.
 - Epic Games through Legendary: `examples/clients/legendary.toml` (downloaded
   into scratch, login kept with `[persist]`) and the windows runner's `epic`
   mode. Its `epic` layer adds the login args from `legendary launch --json`,
@@ -86,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- ROM games keep game-dir writes in the save profile by default: emulators
+  save next to the ROM.
 - Windows prefixes default to `${storage.scratch}/prefixes/<game>`, one per
   game.
 - `explain` is easier to read: the command is a tree (one option per line,

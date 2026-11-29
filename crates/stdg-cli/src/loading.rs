@@ -62,6 +62,8 @@ pub(crate) fn load_plan(
         &registry,
     )
     .with_context(|| format!("planning game `{game_id}` in mode `{mode_id}`"))?;
+    crate::emulator::inherit(&mut plan.config)
+        .with_context(|| format!("loading the emulator client of `{game_id}`"))?;
 
     // Preset files are relative to the game config's dir.
     let config_dir = std::path::absolute(&config_path)?

@@ -123,5 +123,6 @@ pub fn resolve_config(
             .unwrap_or_default(),
         client: game.client.clone(),
         persist: game.persist.clone(),
+        program: None,
     })
 }

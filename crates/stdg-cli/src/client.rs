@@ -382,6 +382,11 @@ fn stop_where(keep: impl Fn(&ClientConfig) -> bool) -> anyhow::Result<()> {
     }
 }
 
+/// Whether the client runs, started by stdgames or not.
+pub(crate) fn is_running(id: &str) -> bool {
+    Client::load(id, DEFAULT_MODE).is_ok_and(|c| c.running())
+}
+
 /// `id` or `id:mode`.
 pub(crate) fn parse_need(need: &str) -> (&str, &str) {
     need.split_once(':').unwrap_or((need, DEFAULT_MODE))

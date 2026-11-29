@@ -36,6 +36,7 @@ fn ctx(target: TargetKind) -> LaunchCtx {
         needs: Vec::new(),
         client: None,
         persist: None,
+        program: None,
     };
     LaunchCtx {
         plan: Plan {
@@ -89,4 +90,23 @@ fn rejects_a_non_rom_target() {
 #[test]
 fn manifest_without_required_fields_is_rejected() {
     assert!(EmulatorManifest::from_toml_str("id = \"x\"").is_err());
+}
+
+#[test]
+fn a_client_emulator_runs_the_program_from_the_config() {
+    let manifest = EmulatorManifest::from_toml_str(
+        "id = \"mgba\"\nplatforms = [\"gba\"]\nclient = \"mgba\"\nargs = [\"{rom}\"]\nif_running = \"error\"",
+    )
+    .expect("valid manifest");
+    assert_eq!(manifest.client.as_deref(), Some("mgba"));
+    assert_eq!(manifest.if_running, crate::IfRunning::Error);
+    let runner = EmulatorRunner::new(vec![manifest]);
+    assert!(runner.build(&ctx(gba())).is_err(), "no binary nor program");
+    let mut cx = ctx(gba());
+    cx.plan.config.program = Some(PathBuf::from("/scratch/mgba/app/AppRun"));
+    let spec = runner.build(&cx).expect("build");
+    assert_eq!(
+        spec.program,
+        Some(PathValue::Host(PathBuf::from("/scratch/mgba/app/AppRun")))
+    );
 }

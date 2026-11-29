@@ -30,6 +30,7 @@ fn test_ctx(root: PathBuf) -> LaunchCtx {
         needs: Vec::new(),
         client: None,
         persist: None,
+        program: None,
     };
     let plan = Plan {
         game_id: config.game_id.clone(),

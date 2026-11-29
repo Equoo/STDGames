@@ -35,4 +35,7 @@ pub struct ResolvedConfig {
     pub client: Option<ClientConfig>,
     /// Small files kept across launches.
     pub persist: Option<PersistConfig>,
+    /// Opens the game file instead of the runner's own program, e.g. an
+    /// emulator client's executable.
+    pub program: Option<PathBuf>,
 }

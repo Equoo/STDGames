@@ -1,0 +1,7 @@
+# Game Boy / Advance games run with the mGBA client (examples/clients/mgba.toml).
+id = "mgba"
+platforms = ["gba", "gb", "gbc"]
+client = "mgba"
+args = ["{rom}"]
+# mGBA has no command to load a game into an open window: open another one.
+if_running = "new-instance"

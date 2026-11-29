@@ -27,6 +27,7 @@ fn test_ctx() -> LaunchCtx {
         needs: Vec::new(),
         client: None,
         persist: None,
+        program: None,
     };
     let plan = Plan {
         game_id: config.game_id.clone(),

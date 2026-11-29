@@ -18,8 +18,9 @@ pub struct SavesConfig {
     #[serde(default)]
     pub game_dir: GameDir,
     /// Dir for the game dir's writes (caches, logs), `profile` to keep them in
-    /// the save profile; default `${storage.scratch}/saves`. Save dirs inside
-    /// the game dir stay in the profile.
+    /// the save profile; default `${storage.scratch}/saves`, `profile` for ROM
+    /// games (emulators save next to the ROM). Save dirs inside the game dir
+    /// stay in the profile.
     pub root_store: Option<String>,
     /// Read-only dirs shown under writable ones, e.g. a prebuilt install on
     /// shared storage.

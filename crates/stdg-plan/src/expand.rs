@@ -170,6 +170,8 @@ pub(crate) fn expand_config<'a>(
     config.saves.root_store = match config.saves.root_store.as_deref() {
         Some("profile") => None,
         Some(dir) => Some(expand_at(dir, &vars, "saves.root_store")?),
+        // ROM saves are usually written next to the ROM.
+        None if matches!(config.target, stdg_core::TargetKind::Rom(_)) => None,
         None => storage("scratch").ok().map(|s| format!("{s}/saves")),
     };
     let mut overlays = Vec::new();
@@ -421,6 +423,7 @@ mod tests {
                 paths: vec!["${game.id}.vdf".to_string()],
                 interval: 0,
             }),
+            program: None,
         };
         let vars = expand_config(
             &mut config,

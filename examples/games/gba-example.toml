@@ -1,0 +1,13 @@
+# A Game Boy Advance ROM, run with mGBA (examples/emulators/mgba.toml).
+target = { kind = "rom", value = "gba" }
+root = "${storage.shared}/roms/gba"
+executable = "example.gba"
+args = []
+
+[modes.default]
+enabled = true
+
+# Full screen.
+[modes.fullscreen]
+enabled = true
+args = ["-f"]
