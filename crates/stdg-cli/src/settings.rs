@@ -6,7 +6,8 @@ use stdg_core::{Binding, LaunchCtx, Plan, RunKind, WinePrefix};
 use stdg_saves::{Os, PathContext};
 use stdg_settings::{Action, HostFacts, SettingsError, Write};
 
-use crate::loading::load_plan;
+use crate::loading::{find_game_config, load_plan};
+use crate::preset_toml;
 use crate::{GAME_HELP, MODE_HELP, PROFILE_HELP};
 
 /// `stdgames settings` subcommands.
@@ -19,7 +20,8 @@ pub(crate) enum SettingsCommand {
         #[arg(long, help = MODE_HELP)]
         mode: String,
     },
-    /// Copy the game's current files into a preset's `from` files.
+    /// Read the game's current settings back into a preset: its `from` files,
+    /// and its INI, JSON and registry values in the game config.
     Capture {
         #[arg(long, help = GAME_HELP)]
         game: String,
@@ -136,6 +138,13 @@ pub(crate) fn run(command: SettingsCommand) -> anyhow::Result<()> {
             profile,
         } => {
             let (registry, plan) = load_plan(&game, &mode, profile)?;
+            let old = plan
+                .config
+                .settings
+                .iter()
+                .find(|p| p.name == preset)
+                .cloned()
+                .ok_or_else(|| SettingsError::NoSuchPreset(preset.clone()))?;
             let ctx = LaunchCtx {
                 plan: plan.clone(),
                 session: stdg_exec::new_session_info(&std::env::temp_dir()),
@@ -146,8 +155,25 @@ pub(crate) fn run(command: SettingsCommand) -> anyhow::Result<()> {
             let output = stdg_exec::run_pipeline(&registry, ctx)?;
             let (_, writes) = resolve(&plan, &output.bindings, output.wine_prefix, Some(&preset))?
                 .context("no preset selected")?;
-            for saved in stdg_settings::capture(&writes)? {
+            let captured = stdg_settings::capture(&old, &writes)?;
+            for saved in &captured.files {
                 println!("saved {}", saved.display());
+            }
+            for key in &captured.missing {
+                println!("not in the game's files, kept: {key}");
+            }
+            let path = find_game_config(&plan.game_id).context("game config moved")?;
+            let text = std::fs::read_to_string(&path)
+                .with_context(|| format!("reading {}", path.display()))?;
+            let (text, changed) = preset_toml::update(&text, &old, &captured.preset)
+                .with_context(|| format!("updating {}", path.display()))?;
+            if !changed.is_empty() {
+                std::fs::write(&path, text)
+                    .with_context(|| format!("writing {}", path.display()))?;
+                println!("updated {}:", path.display());
+                for line in changed {
+                    println!("  {line}");
+                }
             }
             Ok(())
         }

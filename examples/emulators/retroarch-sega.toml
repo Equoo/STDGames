@@ -1,0 +1,8 @@
+# Sega Mega Drive, Master System and Game Gear games run with the RetroArch
+# client (examples/clients/retroarch.toml) and its genesis_plus_gx core.
+id = "retroarch-sega"
+platforms = ["megadrive", "mastersystem", "gamegear"]
+client = "retroarch"
+args = ["-L", "genesis_plus_gx", "{rom}"]
+# Stable RetroArch has no command to load a game into an open window.
+if_running = "new-instance"

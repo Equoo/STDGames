@@ -385,8 +385,16 @@ fn apply_writes_presets_and_capture_reads_them_back() {
 
     // The player changes the settings; capture brings them into the preset.
     std::fs::write(s.store.join("Settings.es3"), b"tuned").expect("write");
-    assert_eq!(capture(&writes).expect("capture"), vec![from.clone()]);
+    std::fs::write(
+        s.upper.join("Config/game.ini"),
+        "[Graphics]\nQuality = Medium\nFov=90\n",
+    )
+    .expect("write");
+    let captured = capture(&preset, &writes).expect("capture");
+    assert_eq!(captured.files, vec![from.clone()]);
     assert_eq!(std::fs::read(&from).expect("read"), b"tuned");
+    assert_eq!(captured.preset.ini[0].value, "Medium");
+    assert_eq!(captured.missing, Vec::<String>::new());
 }
 
 #[test]
@@ -401,7 +409,7 @@ fn capture_needs_the_game_file() {
         ..SettingsPreset::default()
     };
     let writes = plan(&preset, &s.cx, &s.root, &s.bindings).expect("plan");
-    let err = capture(&writes).expect_err("nothing yet");
+    let err = capture(&preset, &writes).expect_err("nothing yet");
     assert!(err.to_string().contains("does not exist yet"));
 }
 
@@ -598,4 +606,138 @@ fn registry_needs_a_windows_prefix() {
     let linux = PathContext::from_env(Os::Linux, None);
     let err = plan(&preset, &linux, &s.root, &s.bindings).expect_err("no prefix");
     assert!(err.to_string().contains("Wine prefix"));
+}
+
+#[test]
+fn ini_and_json_values_read_back() {
+    let text = "top = 1\n[Graphics]\n; Quality=Old\nquality = High \n[Audio]\nQuality=x\n";
+    assert_eq!(
+        ini::get(text, Some("graphics"), "Quality"),
+        Some("High".into())
+    );
+    assert_eq!(ini::get(text, None, "top"), Some("1".into()));
+    assert_eq!(ini::get(text, None, "Quality"), None);
+    assert_eq!(ini::get(text, Some("Video"), "Quality"), None);
+
+    let json = r#"{"a": {"b": [10, {"c": true}]}}"#;
+    let get = |key| crate::json::get(json, key).expect("json");
+    assert_eq!(get("a.b.1.c"), Some(serde_json::json!(true)));
+    assert_eq!(get("/a/b/0"), Some(serde_json::json!(10)));
+    assert_eq!(get("a.x"), None);
+    assert_eq!(get("a.b.5"), None);
+    assert!(crate::json::get("nope", "a").is_err());
+}
+
+#[test]
+fn registry_values_read_back_in_their_preset_type() {
+    let key = r"Software\semiwork\REPO";
+    assert_eq!(
+        crate::reg::get(USER_REG, r"SOFTWARE\semiwork\repo", "player_id_h1005775819"),
+        Some("hex:43,57,4b,00".to_string())
+    );
+    assert_eq!(crate::reg::get(USER_REG, key, "language"), None);
+    assert_eq!(
+        crate::reg::get(USER_REG, r"Software\Valve\Steam", "language"),
+        Some("\"english\"".to_string())
+    );
+
+    let typed = |s: stdg_core::RegistrySetting, data: &str| crate::reg::typed(&s, data);
+    let dword = stdg_core::RegistrySetting {
+        dword: Some(1),
+        ..reg_setting("w")
+    };
+    assert_eq!(typed(dword.clone(), "dword:00000780").dword, Some(1920));
+    let cstring = stdg_core::RegistrySetting {
+        cstring: Some("x".into()),
+        ..reg_setting("c")
+    };
+    assert_eq!(
+        typed(cstring, "hex:43,57,4b,00").cstring,
+        Some("CWK".into())
+    );
+    let string = stdg_core::RegistrySetting {
+        string: Some("x".into()),
+        ..reg_setting("s")
+    };
+    assert_eq!(
+        typed(string, r#""C:\\Games \"x\" \x00e9""#).string,
+        Some("C:\\Games \"x\" é".into())
+    );
+    let qword = stdg_core::RegistrySetting {
+        qword: Some(0),
+        ..reg_setting("q")
+    };
+    assert_eq!(
+        typed(qword, "hex(b):01,00,00,00,00,00,00,00").qword,
+        Some(1)
+    );
+    // The type changed in the game: kept as written.
+    let changed = typed(dword, "\"text\"");
+    assert_eq!(
+        (changed.dword, changed.raw),
+        (None, Some("\"text\"".into()))
+    );
+    for s in [
+        stdg_core::RegistrySetting {
+            hex: Some("00".into()),
+            ..reg_setting("h")
+        },
+        stdg_core::RegistrySetting {
+            raw: Some("hex(2):00".into()),
+            ..reg_setting("r")
+        },
+    ] {
+        let data = crate::reg::data(&s).expect("data");
+        assert_eq!(typed(s.clone(), &data), s);
+    }
+}
+
+#[test]
+fn capture_reads_json_and_registry_back() {
+    let s = setup();
+    let preset = SettingsPreset {
+        name: "low".to_string(),
+        registry: vec![
+            stdg_core::RegistrySetting {
+                dword: Some(1280),
+                ..reg_setting("Screenmanager Resolution Width_h182942802")
+            },
+            stdg_core::RegistrySetting {
+                dword: Some(1),
+                ..reg_setting("Gone")
+            },
+        ],
+        json: vec![stdg_core::JsonSetting {
+            path: "<base>/settings.json".to_string(),
+            key: "graphics.quality".to_string(),
+            value: serde_json::json!("low"),
+        }],
+        ..SettingsPreset::default()
+    };
+    let writes = plan(&preset, &s.cx, &s.root, &s.bindings).expect("plan");
+    // Nothing written by the game yet.
+    assert!(capture(&preset, &writes).is_err());
+
+    std::fs::create_dir_all(&s.upper).expect("mkdir");
+    std::fs::write(
+        s.upper.join("settings.json"),
+        r#"{"graphics": {"quality": {"preset": 3}}}"#,
+    )
+    .expect("write");
+    let user_reg = s.drive_c.parent().expect("prefix").join("user.reg");
+    std::fs::create_dir_all(&s.drive_c).expect("mkdir");
+    std::fs::write(&user_reg, USER_REG).expect("write");
+
+    let captured = capture(&preset, &writes).expect("capture");
+    assert_eq!(
+        captured.preset.json[0].value,
+        serde_json::json!({"preset": 3})
+    );
+    assert_eq!(captured.preset.registry[0].dword, Some(1920));
+    assert_eq!(captured.preset.registry[1], preset.registry[1]);
+    assert_eq!(
+        captured.missing,
+        vec![r"HKCU\Software\semiwork\REPO Gone".to_string()]
+    );
+    assert_eq!(captured.files, Vec::<PathBuf>::new());
 }

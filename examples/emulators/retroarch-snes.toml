@@ -1,0 +1,8 @@
+# Super Nintendo games run with the RetroArch client (examples/clients/retroarch.toml)
+# and its snes9x core.
+id = "retroarch-snes"
+platforms = ["snes"]
+client = "retroarch"
+args = ["-L", "snes9x", "{rom}"]
+# Stable RetroArch has no command to load a game into an open window.
+if_running = "new-instance"

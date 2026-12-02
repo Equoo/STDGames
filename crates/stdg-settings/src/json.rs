@@ -1,4 +1,4 @@
-//! Sets keys in JSON text, keeping key order and the compact or pretty layout.
+//! Reads and sets keys in JSON text, keeping key order and the compact or pretty layout.
 
 use serde_json::Value;
 
@@ -25,8 +25,26 @@ pub fn set(text: &str, entries: &[(&str, &Value)]) -> Result<String, String> {
     Ok(out)
 }
 
-/// The value at `key`: a JSON pointer (`/a/0/b`) or dotted (`a.b`).
-fn slot<'a>(doc: &'a mut Value, key: &str) -> Result<&'a mut Value, String> {
+/// The value at `key` in `text`, if there is one.
+pub fn get(text: &str, key: &str) -> Result<Option<Value>, String> {
+    let doc: Value = serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+    let mut node = &doc;
+    for part in parts(key)? {
+        let next = match node {
+            Value::Array(items) => part.parse::<usize>().ok().and_then(|i| items.get(i)),
+            Value::Object(map) => map.get(&part),
+            _ => None,
+        };
+        let Some(next) = next else {
+            return Ok(None);
+        };
+        node = next;
+    }
+    Ok(Some(node.clone()))
+}
+
+/// The parts of `key`: a JSON pointer (`/a/0/b`) or dotted (`a.b`).
+fn parts(key: &str) -> Result<Vec<String>, String> {
     let parts: Vec<String> = match key.strip_prefix('/') {
         Some(pointer) => pointer
             .split('/')
@@ -37,6 +55,12 @@ fn slot<'a>(doc: &'a mut Value, key: &str) -> Result<&'a mut Value, String> {
     if parts.iter().any(String::is_empty) {
         return Err(format!("empty part in key {key:?}"));
     }
+    Ok(parts)
+}
+
+/// The value at `key`, created if missing.
+fn slot<'a>(doc: &'a mut Value, key: &str) -> Result<&'a mut Value, String> {
+    let parts = parts(key)?;
     let mut node = doc;
     for part in &parts {
         node = match node {

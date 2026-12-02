@@ -6,6 +6,7 @@ mod emulator;
 mod explain;
 mod loading;
 mod persist;
+mod preset_toml;
 mod registry;
 mod run;
 mod saves;

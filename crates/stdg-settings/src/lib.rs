@@ -1,4 +1,5 @@
-//! Game settings presets: per-machine files and INI keys written before each launch.
+//! Game settings presets: per-machine files, INI, JSON and registry values
+//! written before each launch, and read back by `capture`.
 //!
 //! The first `[[settings]]` preset whose `match` fits the machine is applied.
 //! Every target is written where the game will read it, through the launch's
@@ -21,7 +22,7 @@ pub mod json;
 mod matching;
 pub mod reg;
 
-pub use apply::{Action, HostFile, RegValue, Write, apply, capture, plan};
+pub use apply::{Action, Captured, HostFile, RegValue, Write, apply, capture, plan};
 pub use error::SettingsError;
 pub use facts::{Gpu, HostFacts};
 pub use matching::{matches, select};

@@ -126,6 +126,9 @@ stdgames session end           # stops clients with stop_after = "session"
 - Emulators: a manifest in `emulators/` with `client = "mgba"` runs ROM games
   (`target = { kind = "rom", value = "gba" }`) with that client's program,
   home and kept files; `stdgames client start mgba` opens it alone.
+  Examples: mGBA (GBA), Eden (Switch), RetroArch (NES, SNES, Sega; the
+  manifest names the core, `-L snes9x`). All three come with the conty-games
+  image; their homes are in scratch space.
 - `[persist]` stores hold logins: they are `0700`/`0600`, and live outside the
   save profiles, so `saves export` never includes them.
 

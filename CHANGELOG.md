@@ -9,16 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `stdgames settings capture` also reads a preset's INI, JSON and registry
+  values back from the game and writes them into the game config, keeping
+  its comments and layout; keys the game's files lack are listed and kept.
 - Emulators as clients: an emulator manifest with `client = "<id>"` runs ROM
   games with that client's program, env, `setup` and `persist` files, so the
   emulator alone and with a game share configs and BIOS files;
   `if_running = "new-instance" | "error"`. Manifests load from `emulators/`
-  then `examples/emulators/`, in name order. Examples: mGBA
-  (`examples/clients/mgba.toml`, AppImage unpacked in scratch),
-  `examples/emulators/mgba.toml`, `examples/games/gba-example.toml`.
-- Eden 0.2.1 as a Switch emulator client: its AppImage unpacked in scratch,
-  keys and firmware shown from shared storage, settings and saves kept with
-  `[persist]`. A ROM game also gets its emulator client's `[saves] overlays`.
+  then `examples/emulators/`, in name order. A ROM game also gets its
+  emulator client's `[saves] overlays`. Examples, all from the conty-games
+  image with their homes in scratch: mGBA (`mgba`, GBA), Eden (`eden`,
+  Switch; keys and firmware shown from shared storage) and RetroArch
+  (`retroarch-nes`, `retroarch-snes`, `retroarch-sega`, each naming a core).
 - `[[host_env]]` in `defaults/global.toml`: env added on machines fitting a
   `match` (as settings presets). With an AMD card, `DRI_PRIME=1` renders
   games on it, not on the GPU drawing the desktop (which froze it).

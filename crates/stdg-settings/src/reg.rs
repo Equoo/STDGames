@@ -1,4 +1,4 @@
-//! Sets values in Wine's `user.reg` / `system.reg` text, keeping everything else.
+//! Reads and sets values in Wine's `user.reg` / `system.reg` text, keeping everything else.
 
 use std::fmt::Write as _;
 
@@ -117,6 +117,109 @@ pub fn set(text: &str, key: &str, name: &str, data: &str, now: u64) -> String {
     join(&lines)
 }
 
+/// The data of `name` under `key`, in `.reg` syntax, continuation lines joined.
+pub fn get(text: &str, key: &str, name: &str) -> Option<String> {
+    let mut lines = text.lines();
+    lines.find(|l| section_key(l).is_some_and(|k| k.eq_ignore_ascii_case(key)))?;
+    let mut lines = lines.take_while(|l| !l.starts_with('['));
+    while let Some(line) = lines.next() {
+        let Some((found, data)) = entry(line) else {
+            continue;
+        };
+        if !found.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        let mut data = data.to_string();
+        while data.ends_with('\\') {
+            data.pop();
+            data.push_str(lines.next().unwrap_or_default().trim_start());
+        }
+        return Some(data);
+    }
+    None
+}
+
+/// `setting` with its value replaced by `data`, kept in the same field when it fits.
+pub fn typed(setting: &RegistrySetting, data: &str) -> RegistrySetting {
+    let mut out = RegistrySetting {
+        key: setting.key.clone(),
+        name: setting.name.clone(),
+        ..RegistrySetting::default()
+    };
+    let bytes = data.strip_prefix("hex:").and_then(|h| unhex(h).ok());
+    if setting.dword.is_some()
+        && let Some(v) = data
+            .strip_prefix("dword:")
+            .and_then(|h| u32::from_str_radix(h, 16).ok())
+    {
+        out.dword = Some(v);
+    } else if setting.qword.is_some()
+        && let Some(Ok(b)) = data.strip_prefix("hex(b):").map(unhex)
+        && let Ok(b) = <[u8; 8]>::try_from(b)
+        && i64::try_from(u64::from_le_bytes(b)).is_ok()
+    {
+        out.qword = Some(u64::from_le_bytes(b));
+    } else if setting.string.is_some()
+        && let Some(v) = unquote(data)
+    {
+        out.string = Some(v);
+    } else if setting.cstring.is_some()
+        && let Some(v) = bytes
+            .as_deref()
+            .and_then(|b| b.strip_suffix(&[0]))
+            .and_then(|b| String::from_utf8(b.to_vec()).ok())
+    {
+        out.cstring = Some(v);
+    } else if setting.hex.is_some()
+        && let Some(b) = &bytes
+    {
+        out.hex = Some(hex_bytes(b));
+    } else {
+        out.raw = Some(data.to_string());
+    }
+    out
+}
+
+/// The text of a quoted `.reg` string.
+fn unquote(data: &str) -> Option<String> {
+    let mut chars = data
+        .strip_prefix('"')?
+        .strip_suffix('"')?
+        .chars()
+        .peekable();
+    let mut units: Vec<u16> = Vec::new();
+    while let Some(c) = chars.next() {
+        let c = if c == '\\' {
+            match chars.next()? {
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                '0' => '\0',
+                'x' => {
+                    let mut hex = String::new();
+                    while hex.len() < 4 && chars.peek().is_some_and(char::is_ascii_hexdigit) {
+                        hex.extend(chars.next());
+                    }
+                    units.push(u16::from_str_radix(&hex, 16).ok()?);
+                    continue;
+                }
+                other => other,
+            }
+        } else {
+            c
+        };
+        units.extend(c.encode_utf16(&mut [0; 2]).iter());
+    }
+    String::from_utf16(&units).ok()
+}
+
+fn unhex(list: &str) -> Result<Vec<u8>, String> {
+    list.split([',', ' '])
+        .filter(|b| !b.is_empty())
+        .map(|b| u8::from_str_radix(b, 16).map_err(|_| format!("bad hex byte {b:?}")))
+        .collect()
+}
+
 /// The key of a `[Software\\X] 123` header, unescaped.
 fn section_key(line: &str) -> Option<String> {
     let inner = line.strip_prefix('[')?;
@@ -126,15 +229,20 @@ fn section_key(line: &str) -> Option<String> {
 
 /// The name of a `"name"=...` or `@=...` line, unescaped.
 fn entry_name(line: &str) -> Option<String> {
-    if line.starts_with("@=") {
-        return Some("@".to_string());
+    entry(line).map(|(name, _)| name)
+}
+
+/// The unescaped name and the data of a value line.
+fn entry(line: &str) -> Option<(String, &str)> {
+    if let Some(data) = line.strip_prefix("@=") {
+        return Some(("@".to_string(), data));
     }
     let mut chars = line.strip_prefix('"')?.chars();
     let mut name = String::new();
     while let Some(c) = chars.next() {
         match c {
             '\\' => name.push(chars.next()?),
-            '"' => return chars.as_str().starts_with('=').then_some(name),
+            '"' => return chars.as_str().strip_prefix('=').map(|data| (name, data)),
             c => name.push(c),
         }
     }
@@ -186,12 +294,7 @@ fn hex_bytes(bytes: &[u8]) -> String {
 
 /// `01,FF` or `01 ff` as `01,ff`.
 fn parse_hex_list(s: &str) -> Result<String, String> {
-    let bytes: Vec<u8> = s
-        .split([',', ' '])
-        .filter(|b| !b.is_empty())
-        .map(|b| u8::from_str_radix(b, 16).map_err(|_| format!("bad hex byte {b:?}")))
-        .collect::<Result<_, _>>()?;
-    Ok(hex_bytes(&bytes))
+    Ok(hex_bytes(&unhex(s)?))
 }
 
 fn join(lines: &[String]) -> String {

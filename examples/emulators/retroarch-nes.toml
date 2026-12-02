@@ -1,0 +1,8 @@
+# NES games run with the RetroArch client (examples/clients/retroarch.toml)
+# and its nestopia core.
+id = "retroarch-nes"
+platforms = ["nes"]
+client = "retroarch"
+args = ["-L", "nestopia", "{rom}"]
+# Stable RetroArch has no command to load a game into an open window.
+if_running = "new-instance"

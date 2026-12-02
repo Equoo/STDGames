@@ -14,7 +14,7 @@ use crate::registry::build_registry;
 pub(crate) const CONFIG_DIRS: [&str; 4] =
     ["games", "clients", "examples/games", "examples/clients"];
 
-fn find_game_config(game_id: &GameId) -> Option<PathBuf> {
+pub(crate) fn find_game_config(game_id: &GameId) -> Option<PathBuf> {
     CONFIG_DIRS
         .iter()
         .map(|dir| PathBuf::from(dir).join(format!("{}.toml", game_id.0)))

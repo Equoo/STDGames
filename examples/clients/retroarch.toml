@@ -1,0 +1,37 @@
+# RetroArch (retroarch.com), one emulator for many consoles through its cores,
+# as a client: start it alone with `stdgames client start retroarch`, or launch
+# a ROM game through examples/emulators/retroarch-*.toml (one per platform,
+# each naming its core). RetroArch and its cores come with the Conty image
+# (/usr/lib/libretro, set by /etc/retroarch.cfg); its home is in scratch space.
+target = { kind = "native-linux" }
+root = "${storage.scratch}/clients/retroarch"
+executable = "/usr/bin/retroarch"
+args = []
+
+# Its own home, so its data is kept apart: ~/.config/retroarch.
+[env]
+HOME = "${game.root}/home"
+XDG_CONFIG_HOME = "${game.root}/home/.config"
+XDG_CACHE_HOME = "${game.root}/home/.cache"
+
+[saves]
+game_dir = "direct"
+
+[client]
+running = { process = "/usr/bin/retroarch" }
+
+# Settings, per-core options and remaps, BIOS files (put them in system/),
+# saves and save states.
+[persist]
+dir = "${game.root}/home/.config/retroarch"
+paths = [
+	"retroarch.cfg",
+	"retroarch-core-options.cfg",
+	"config",
+	"system",
+	"saves",
+	"states",
+]
+
+[modes.default]
+enabled = true

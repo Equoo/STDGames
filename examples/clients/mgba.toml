@@ -1,11 +1,11 @@
 # mGBA (mgba.io), a Game Boy / Advance emulator, as a client: start it alone
 # with `stdgames client start mgba`, or launch a ROM game (target
 # { kind = "rom", value = "gba" }) and examples/emulators/mgba.toml runs it with
-# this program, env and kept files. Its AppImage is unpacked in scratch space
-# at the first start (no FUSE needed).
+# this program, env and kept files. mGBA comes with the Conty image
+# (mgba-qt); its home is in scratch space.
 target = { kind = "native-linux" }
 root = "${storage.scratch}/clients/mgba"
-executable = "${game.root}/app/AppRun"
+executable = "/usr/bin/mgba-qt"
 args = []
 
 # Its own home, so its config is kept apart and saved by [persist].
@@ -18,12 +18,7 @@ XDG_CACHE_HOME = "${game.root}/home/.cache"
 game_dir = "direct"
 
 [client]
-running = { process = "${game.root}/app/" }
-setup = { creates = "${game.root}/app/AppRun", command = [
-	"sh", "-c", 'cd "$$0" && curl -fL -o mgba.appimage "$$1" && chmod +x mgba.appimage && ./mgba.appimage --appimage-extract >/dev/null && mv squashfs-root app && rm -f mgba.appimage',
-	"${game.root}",
-	"https://github.com/mgba-emu/mgba/releases/download/0.10.5/mGBA-0.10.5-appimage-x64.appimage",
-] }
+running = { process = "/usr/bin/mgba-qt" }
 
 # Settings, key bindings, and BIOS files put in ~/.config/mgba/bios (point
 # mGBA's BIOS setting there). Saves are written next to the ROM: they go to

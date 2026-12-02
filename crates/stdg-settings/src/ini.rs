@@ -1,4 +1,4 @@
-//! Sets one key in INI text, keeping everything else as is.
+//! Reads and sets one key in INI text, keeping everything else as is.
 
 /// `text` with `key` set to `value` in `section` (`None`: before any section).
 pub fn set(text: &str, section: Option<&str>, key: &str, value: &str) -> String {
@@ -51,6 +51,27 @@ pub fn set(text: &str, section: Option<&str>, key: &str, value: &str) -> String 
         (None, _) => lines.insert(top_end.map_or(0, |i| i + 1), entry),
     }
     join(&lines, eol)
+}
+
+/// The value of `key` in `section` (`None`: before any section).
+pub fn get(text: &str, section: Option<&str>, key: &str) -> Option<String> {
+    let mut in_section = section.is_none();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            in_section = section.is_some_and(|s| s.eq_ignore_ascii_case(name.trim()));
+            continue;
+        }
+        if !in_section || trimmed.starts_with([';', '#']) {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=')
+            && k.trim().eq_ignore_ascii_case(key)
+        {
+            return Some(v.trim().to_string());
+        }
+    }
+    None
 }
 
 fn join(lines: &[String], eol: &str) -> String {

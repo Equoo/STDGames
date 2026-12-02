@@ -265,9 +265,32 @@ fn write_text(path: &Path, text: &str) -> Result<(), SettingsError> {
     std::fs::write(path, text).map_err(SettingsError::io("writing", path))
 }
 
-/// Copies the game's current files back into the preset's `from` files.
-pub fn capture(writes: &[Write]) -> Result<Vec<PathBuf>, SettingsError> {
-    let mut saved = Vec::new();
+/// What `capture` read back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    /// The preset's `from` files that were rewritten.
+    pub files: Vec<PathBuf>,
+    /// The preset with its INI, JSON and registry values as the game has them now.
+    pub preset: SettingsPreset,
+    /// Keys absent from the game's files; their preset value is kept.
+    pub missing: Vec<String>,
+}
+
+/// Copies the game's current files into the preset's `from` files and reads its
+/// INI, JSON and registry values back; `writes` comes from `plan(preset, ..)`.
+pub fn capture(preset: &SettingsPreset, writes: &[Write]) -> Result<Captured, SettingsError> {
+    let mut out = Captured {
+        files: Vec::new(),
+        preset: preset.clone(),
+        missing: Vec::new(),
+    };
+    let text_of = |found: Option<&Write>| -> Result<String, SettingsError> {
+        let w = found.ok_or_else(|| SettingsError::BadPath {
+            preset: preset.name.clone(),
+            reason: "the writes are not this preset's".to_string(),
+        })?;
+        current_text(&w.file)?.ok_or_else(|| SettingsError::NothingToCapture(w.file.guest.clone()))
+    };
     for w in writes {
         let Action::Copy { from } = &w.action else {
             continue;
@@ -282,7 +305,53 @@ pub fn capture(writes: &[Write]) -> Result<Vec<PathBuf>, SettingsError> {
             std::fs::create_dir_all(parent).map_err(SettingsError::io("creating", parent))?;
         }
         std::fs::copy(current, from).map_err(SettingsError::io("copying", current))?;
-        saved.push(from.clone());
+        out.files.push(from.clone());
     }
-    Ok(saved)
+    for setting in &mut out.preset.ini {
+        let text = text_of(
+            writes
+                .iter()
+                .find(|w| matches!(&w.action, Action::Ini(keys) if keys.contains(setting))),
+        )?;
+        match ini::get(&text, setting.section.as_deref(), &setting.key) {
+            Some(value) => setting.value = value,
+            None => out
+                .missing
+                .push(format!("{}: {}", setting.path, setting.key)),
+        }
+    }
+    for setting in &mut out.preset.json {
+        let found = writes
+            .iter()
+            .find(|w| matches!(&w.action, Action::Json(keys) if keys.contains(setting)));
+        let text = text_of(found)?;
+        let value = json::get(&text, &setting.key).map_err(|reason| SettingsError::BadFile {
+            path: found.map(|w| w.file.guest.clone()).unwrap_or_default(),
+            reason,
+        })?;
+        match value {
+            Some(serde_json::Value::Null) | None => {
+                out.missing
+                    .push(format!("{}: {}", setting.path, setting.key));
+            }
+            Some(value) => setting.value = value,
+        }
+    }
+    for setting in &mut out.preset.registry {
+        let (_, key) = reg::split_key(&setting.key).map_err(|reason| SettingsError::BadPath {
+            preset: preset.name.clone(),
+            reason,
+        })?;
+        let text = text_of(writes.iter().find(|w| {
+            matches!(&w.action, Action::Registry(values)
+                if values.iter().any(|v| v.key == key && v.name == setting.name))
+        }))?;
+        match reg::get(&text, &key, &setting.name) {
+            Some(data) => *setting = reg::typed(setting, &data),
+            None => out
+                .missing
+                .push(format!("{} {}", setting.key, setting.name)),
+        }
+    }
+    Ok(out)
 }

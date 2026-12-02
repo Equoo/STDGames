@@ -1,15 +1,15 @@
 # Eden (eden-emu.dev, yuzu's successor), a Switch emulator, as a client: start
 # it alone with `stdgames client start eden`, or launch a Switch game (target
 # { kind = "rom", value = "switch" }) through examples/emulators/eden.toml.
-# Its AppImage is unpacked in scratch space at the first start (no FUSE
-# needed); shader caches stay there.
+# Eden comes with the Conty image (built from the AUR, so it uses the image's
+# Mesa); its home and shader caches are in scratch space.
 #
 # Keys and firmware, dumped from a Switch you own, go once on shared storage:
 #   ${storage.shared}/switch/keys/      prod.keys, title.keys
 #   ${storage.shared}/switch/firmware/  the firmware's .nca files
 target = { kind = "native-linux" }
 root = "${storage.scratch}/clients/eden"
-executable = "${game.root}/app/AppRun"
+executable = "/usr/bin/eden"
 args = []
 
 # Its own home, so its data is kept apart: ~/.config/eden, ~/.local/share/eden.
@@ -18,8 +18,6 @@ HOME = "${game.root}/home"
 XDG_CONFIG_HOME = "${game.root}/home/.config"
 XDG_DATA_HOME = "${game.root}/home/.local/share"
 XDG_CACHE_HOME = "${game.root}/home/.cache"
-# Also the container's Vulkan drivers: the bundled Mesa needs kernel 6.6+ on AMD.
-SHARUN_ALLOW_SYS_VKICD = "1"
 
 [saves]
 game_dir = "direct"
@@ -30,12 +28,9 @@ overlays = [
 ]
 
 [client]
-running = { process = "${game.root}/app/" }
-setup = { creates = "${game.root}/app/AppRun", command = [
-	"sh", "-c", 'cd "$$0" && mkdir -p home/.config/eden && curl -fL -o eden.appimage "$$1" && chmod +x eden.appimage && ./eden.appimage --appimage-extract >/dev/null && mv squashfs-root app && rm -f eden.appimage',
-	"${game.root}",
-	"https://stable.eden-emu.dev/v0.2.1/Eden-Linux-v0.2.1-amd64-clang-pgo.AppImage",
-] }
+running = { process = "/usr/bin/eden" }
+# It does not create its config dir itself, so its settings would not save.
+setup = { creates = "${game.root}/home/.config/eden", command = ["mkdir", "-p", "${game.root}/home/.config/eden"] }
 
 # Settings, controller profiles, user accounts and every game's saves (kept in
 # the emulator's NAND, not next to the game file).
