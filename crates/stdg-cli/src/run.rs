@@ -91,11 +91,8 @@ pub(crate) fn run(
     if let Some((name, writes)) =
         settings::resolve(&plan, &output.bindings, output.wine_prefix.clone(), None)?
     {
-        for file in stdg_settings::apply(&writes)? {
-            tracing::warn!(
-                "{} does not exist yet: registry settings apply from the next launch",
-                file.display()
-            );
+        for skipped in stdg_settings::apply(&writes)? {
+            tracing::warn!("{skipped}");
         }
         println!("settings: {name} ({} files)", writes.len());
     }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use stdg_core::{BindMode, Binding, IniSetting, JsonSetting, SettingsPreset};
 use stdg_saves::{PathContext, literal_path};
 
-use crate::{SettingsError, ini, json, reg};
+use crate::{SettingsError, ini, json, reg, wine};
 
 /// Where a target the game sees lives on the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,8 +205,34 @@ fn host_file(guest: &Path, bindings: &[Binding]) -> Option<HostFile> {
     })
 }
 
-/// Writes every target; returns registry files skipped because the prefix is new.
-pub fn apply(writes: &[Write]) -> Result<Vec<PathBuf>, SettingsError> {
+/// A registry file `apply` left as is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Skipped {
+    /// The prefix is not made yet.
+    NewPrefix(PathBuf),
+    /// Wine still runs in the prefix and would overwrite the file.
+    WineRunning(PathBuf),
+}
+
+impl std::fmt::Display for Skipped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NewPrefix(file) => write!(
+                f,
+                "{} does not exist yet: registry settings apply from the next launch",
+                file.display()
+            ),
+            Self::WineRunning(file) => write!(
+                f,
+                "Wine still runs in the prefix of {}: registry settings not applied",
+                file.display()
+            ),
+        }
+    }
+}
+
+/// Writes every target; returns the registry files it had to skip.
+pub fn apply(writes: &[Write]) -> Result<Vec<Skipped>, SettingsError> {
     let mut skipped = Vec::new();
     for w in writes {
         if let Some(parent) = w.file.write.parent() {
@@ -234,8 +260,12 @@ pub fn apply(writes: &[Write]) -> Result<Vec<PathBuf>, SettingsError> {
                 write_text(&w.file.write, &text)?;
             }
             Action::Registry(values) => {
+                if !wine_idle(&w.file) {
+                    skipped.push(Skipped::WineRunning(w.file.guest.clone()));
+                    continue;
+                }
                 let Some(mut text) = current_text(&w.file)? else {
-                    skipped.push(w.file.guest.clone());
+                    skipped.push(Skipped::NewPrefix(w.file.guest.clone()));
                     continue;
                 };
                 let now = std::time::SystemTime::now()
@@ -249,6 +279,13 @@ pub fn apply(writes: &[Write]) -> Result<Vec<PathBuf>, SettingsError> {
         }
     }
     Ok(skipped)
+}
+
+/// Whether Wine has left the prefix holding `file`, waiting a little for it.
+fn wine_idle(file: &HostFile) -> bool {
+    file.write
+        .parent()
+        .is_none_or(|prefix| wine::wait_idle(prefix, wine::EXIT_WAIT))
 }
 
 /// The text the game would read now, if the file exists.
@@ -342,10 +379,16 @@ pub fn capture(preset: &SettingsPreset, writes: &[Write]) -> Result<Captured, Se
             preset: preset.name.clone(),
             reason,
         })?;
-        let text = text_of(writes.iter().find(|w| {
+        let found = writes.iter().find(|w| {
             matches!(&w.action, Action::Registry(values)
                 if values.iter().any(|v| v.key == key && v.name == setting.name))
-        }))?;
+        });
+        if let Some(w) = found
+            && !wine_idle(&w.file)
+        {
+            return Err(SettingsError::WineRunning(w.file.guest.clone()));
+        }
+        let text = text_of(found)?;
         match reg::get(&text, &key, &setting.name) {
             Some(data) => *setting = reg::typed(setting, &data),
             None => out

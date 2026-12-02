@@ -21,8 +21,9 @@ pub mod ini;
 pub mod json;
 mod matching;
 pub mod reg;
+pub mod wine;
 
-pub use apply::{Action, Captured, HostFile, RegValue, Write, apply, capture, plan};
+pub use apply::{Action, Captured, HostFile, RegValue, Skipped, Write, apply, capture, plan};
 pub use error::SettingsError;
 pub use facts::{Gpu, HostFacts};
 pub use matching::{matches, select};

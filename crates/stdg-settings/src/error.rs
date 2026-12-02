@@ -44,6 +44,9 @@ pub enum SettingsError {
     /// A file to capture does not exist yet.
     #[error("{} does not exist yet: run the game once and set it up", .0.display())]
     NothingToCapture(PathBuf),
+    /// Wine runs in the prefix, so its registry file is out of date.
+    #[error("Wine still runs in the prefix of {}: close the game first", .0.display())]
+    WineRunning(PathBuf),
     /// A filesystem operation failed.
     #[error("{action} {}", .path.display())]
     Io {

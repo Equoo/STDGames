@@ -576,7 +576,10 @@ fn registry_writes_go_to_the_prefix_and_wait_for_it() {
     assert_eq!(writes[1].file.write, user_reg);
 
     // New prefix: the registry is skipped, JSON is written to the overlay.
-    assert_eq!(apply(&writes).expect("apply"), vec![user_reg.clone()]);
+    assert_eq!(
+        apply(&writes).expect("apply"),
+        vec![crate::Skipped::NewPrefix(user_reg.clone())]
+    );
     assert!(!user_reg.exists());
     assert_eq!(
         std::fs::read_to_string(s.upper.join("settings.json")).expect("read"),
@@ -584,7 +587,7 @@ fn registry_writes_go_to_the_prefix_and_wait_for_it() {
     );
 
     std::fs::write(&user_reg, USER_REG).expect("write");
-    assert_eq!(apply(&writes).expect("apply"), Vec::<PathBuf>::new());
+    assert_eq!(apply(&writes).expect("apply"), Vec::<crate::Skipped>::new());
     assert!(
         std::fs::read_to_string(&user_reg)
             .expect("read")
@@ -740,4 +743,39 @@ fn capture_reads_json_and_registry_back() {
         vec![r"HKCU\Software\semiwork\REPO Gone".to_string()]
     );
     assert_eq!(captured.files, Vec::<PathBuf>::new());
+}
+
+#[test]
+fn wine_is_found_by_its_server_dir() {
+    use std::os::unix::fs::MetadataExt as _;
+    let prefix = tempfile::tempdir().expect("tempdir");
+    let meta = std::fs::metadata(prefix.path()).expect("meta");
+    let dir = crate::wine::server_dir(prefix.path()).expect("dir");
+    assert!(
+        dir.to_string_lossy()
+            .ends_with(&format!("/server-{:x}-{:x}", meta.dev(), meta.ino())),
+        "{}",
+        dir.display()
+    );
+    assert_eq!(crate::wine::server_dir(&prefix.path().join("none")), None);
+
+    // A process working in a dir stands for the wineserver.
+    let server = tempfile::tempdir().expect("tempdir");
+    let server_path = server.path().canonicalize().expect("canonical");
+    let proc = std::path::Path::new("/proc");
+    assert!(!crate::wine::has_process_in(proc, &server_path));
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .current_dir(&server_path)
+        .spawn()
+        .expect("spawn");
+    let found = crate::wine::has_process_in(proc, &server_path);
+    child.kill().expect("kill");
+    child.wait().expect("wait");
+    assert!(found);
+    // No wineserver for a fresh prefix: no wait.
+    assert!(crate::wine::wait_idle(
+        prefix.path(),
+        std::time::Duration::ZERO
+    ));
 }

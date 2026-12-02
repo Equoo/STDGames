@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stdgames settings capture` also reads a preset's INI, JSON and registry
   values back from the game and writes them into the game config, keeping
   its comments and layout; keys the game's files lack are listed and kept.
+- Registry settings wait up to 10 s for Wine to leave the prefix (its
+  wineserver would overwrite `user.reg`), then are skipped with a warning;
+  `settings capture` refuses while Wine runs there.
 - Emulators as clients: an emulator manifest with `client = "<id>"` runs ROM
   games with that client's program, env, `setup` and `persist` files, so the
   emulator alone and with a game share configs and BIOS files;
