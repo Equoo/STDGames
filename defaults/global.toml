@@ -32,6 +32,11 @@ XDG_CACHE_HOME = "${storage.scratch}/cache/${game.id}"
 DXVK_STATE_CACHE_PATH = "${storage.scratch}/cache/${game.id}/dxvk"
 VKD3D_SHADER_CACHE_PATH = "${storage.scratch}/cache/${game.id}/vkd3d"
 
+# Env for matching machines. With an AMD card, render on it, not on the GPU drawing the desktop.
+[[host_env]]
+match = { gpu_vendor = "amd" }
+env = { DRI_PRIME = "1" }
+
 # Named locations for `${storage.NAME}`: the first usable candidate wins
 # (writable ones are created). Change them for another environment.
 # Big, local, may be wiped: store installs, caches.
@@ -39,7 +44,7 @@ VKD3D_SHADER_CACHE_PATH = "${storage.scratch}/cache/${game.id}/vkd3d"
 candidates = ["/goinfre/${env:USER}/stdgames", "/tmp/stdgames-${env:USER}"]
 # Shared network storage, read-only: prebuilt installs.
 [storage.shared]
-candidates = ["/sgoinfre/stdgames"]
+candidates = ["/sgoinfre/${env:USER}/stdgames"]
 writable = false
 # Small and kept (home quota): configs, saves, logins.
 [storage.data]

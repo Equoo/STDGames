@@ -12,7 +12,7 @@ use stdg_core::{
     Slot,
 };
 
-pub use cascade::{GlobalDefaults, ModeLayerDefaults, RunnerDefaults, resolve_config};
+pub use cascade::{GlobalDefaults, HostEnv, ModeLayerDefaults, RunnerDefaults, resolve_config};
 pub use storage::{StorageSpec, pick as pick_storage};
 pub use validate::{assign_slots, check_capabilities, check_mandatory_slots, validate_plan};
 

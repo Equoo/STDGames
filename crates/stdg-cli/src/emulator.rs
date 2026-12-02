@@ -34,8 +34,8 @@ pub(crate) fn client_for(config: &ResolvedConfig) -> anyhow::Result<Option<Emula
     }))
 }
 
-/// Gives a ROM game its emulator client's program, env (the game's wins) and
-/// kept files (unless the game has its own).
+/// Gives a ROM game its emulator client's program, env (the game's wins),
+/// overlays and kept files (unless the game has its own).
 pub(crate) fn inherit(config: &mut ResolvedConfig) -> anyhow::Result<()> {
     let Some(client) = client_for(config)? else {
         return Ok(());
@@ -47,6 +47,8 @@ pub(crate) fn inherit(config: &mut ResolvedConfig) -> anyhow::Result<()> {
     if config.persist.is_none() {
         config.persist = emulator.persist;
     }
+    // e.g. keys and firmware on shared storage.
+    config.saves.overlays.extend(emulator.saves.overlays);
     config.program = Some(emulator.root.join(&emulator.executable));
     Ok(())
 }

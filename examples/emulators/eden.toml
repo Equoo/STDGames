@@ -1,0 +1,8 @@
+# Switch games run with the Eden client (examples/clients/eden.toml).
+id = "eden"
+platforms = ["switch"]
+client = "eden"
+# -g loads the game; a game mode can add -f for fullscreen.
+args = ["-g", "{rom}"]
+# No command to load a game into an open window: open another one.
+if_running = "new-instance"

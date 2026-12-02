@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use stdg_core::{
-    ConfigError, CoreError, GameId, LayerRef, ModeId, PartialGameConfig, PartialModeConfig,
-    ResolvedConfig,
+    ConfigError, CoreError, GameId, HostMatch, LayerRef, ModeId, PartialGameConfig,
+    PartialModeConfig, ResolvedConfig,
 };
 
 /// Base of the cascade: values with no more-specific override anywhere.
@@ -24,6 +24,20 @@ pub struct GlobalDefaults {
     /// Named locations for `${storage.NAME}`.
     #[serde(default)]
     pub storage: BTreeMap<String, crate::StorageSpec>,
+    /// Environment added on matching machines, over `env`.
+    #[serde(default)]
+    pub host_env: Vec<HostEnv>,
+}
+
+/// A `[[host_env]]` entry: `env` applies when the machine fits `match`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct HostEnv {
+    /// Same conditions as a settings preset's `match`.
+    #[serde(default, rename = "match")]
+    pub when: HostMatch,
+    /// The variables set.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
 }
 
 /// Runner-level defaults.

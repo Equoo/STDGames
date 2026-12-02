@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then `examples/emulators/`, in name order. Examples: mGBA
   (`examples/clients/mgba.toml`, AppImage unpacked in scratch),
   `examples/emulators/mgba.toml`, `examples/games/gba-example.toml`.
+- Eden 0.2.1 as a Switch emulator client: its AppImage unpacked in scratch,
+  keys and firmware shown from shared storage, settings and saves kept with
+  `[persist]`. A ROM game also gets its emulator client's `[saves] overlays`.
+- `[[host_env]]` in `defaults/global.toml`: env added on machines fitting a
+  `match` (as settings presets). With an AMD card, `DRI_PRIME=1` renders
+  games on it, not on the GPU drawing the desktop (which froze it).
 - Epic Games through Legendary: `examples/clients/legendary.toml` (downloaded
   into scratch, login kept with `[persist]`) and the windows runner's `epic`
   mode. Its `epic` layer adds the login args from `legendary launch --json`,

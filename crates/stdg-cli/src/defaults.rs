@@ -7,9 +7,27 @@ use anyhow::Context as _;
 use serde::de::DeserializeOwned;
 use stdg_core::TargetKind;
 use stdg_plan::{GlobalDefaults, RunnerDefaults};
+use stdg_settings::HostFacts;
 
 pub(crate) fn load_global_defaults() -> anyhow::Result<GlobalDefaults> {
-    load_toml_or_default(Path::new("defaults/global.toml"))
+    let mut global: GlobalDefaults = load_toml_or_default(Path::new("defaults/global.toml"))?;
+    if !global.host_env.is_empty() {
+        apply_host_env(&mut global, &HostFacts::detect())?;
+    }
+    Ok(global)
+}
+
+/// Adds the env of each `[[host_env]]` matching `facts`, in file order.
+fn apply_host_env(global: &mut GlobalDefaults, facts: &HostFacts) -> anyhow::Result<()> {
+    for entry in std::mem::take(&mut global.host_env) {
+        let fits = stdg_settings::matches(&entry.when, facts).map_err(|(field, value)| {
+            anyhow::anyhow!("defaults/global.toml: [[host_env]] {field} = {value:?} is not valid")
+        })?;
+        if fits {
+            global.env.get_or_insert_default().extend(entry.env);
+        }
+    }
+    Ok(())
 }
 
 /// Defaults file for the runner that handles `target`.
@@ -63,6 +81,39 @@ mod tests {
         std::fs::write(&path, "baseline_layers = [{ id = \"cgroup\" }]").expect("write");
         let loaded: GlobalDefaults = load_toml_or_default(&path).expect("valid");
         assert_eq!(loaded.baseline_layers.len(), 1);
+    }
+
+    #[test]
+    fn host_env_applies_on_matching_machines_only() {
+        let raw = r#"
+            env = { A = "base" }
+            [[host_env]]
+            match = { gpu_vendor = "amd" }
+            env = { DRI_PRIME = "1", A = "amd" }
+            [[host_env]]
+            match = { gpu_vendor = "nvidia" }
+            env = { NV = "1" }
+        "#;
+        let facts = |vendor| HostFacts {
+            gpus: vec![stdg_settings::Gpu { vendor, device: 1 }],
+            ..HostFacts::default()
+        };
+        let mut amd: GlobalDefaults = toml::from_str(raw).expect("valid");
+        apply_host_env(&mut amd, &facts(0x1002)).expect("applies");
+        let env = amd.env.expect("env");
+        assert_eq!(env.get("DRI_PRIME").map(String::as_str), Some("1"));
+        assert_eq!(env.get("A").map(String::as_str), Some("amd"));
+        assert!(!env.contains_key("NV"));
+
+        let mut intel: GlobalDefaults = toml::from_str(raw).expect("valid");
+        apply_host_env(&mut intel, &facts(0x8086)).expect("applies");
+        let env = intel.env.expect("env");
+        assert!(!env.contains_key("DRI_PRIME"));
+        assert_eq!(env.get("A").map(String::as_str), Some("base"));
+
+        let mut bad: GlobalDefaults =
+            toml::from_str("[[host_env]]\nmatch = { gpu_vendor = \"acme\" }").expect("valid");
+        assert!(apply_host_env(&mut bad, &facts(0x1002)).is_err());
     }
 
     #[test]
