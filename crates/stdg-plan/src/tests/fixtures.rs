@@ -197,6 +197,7 @@ pub fn base_game(target: TargetKind) -> PartialGameConfig {
         needs: None,
         client: None,
         persist: None,
+        install: None,
         modes: None,
     }
 }

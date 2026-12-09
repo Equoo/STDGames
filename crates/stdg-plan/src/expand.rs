@@ -125,6 +125,31 @@ fn path_str(path: &std::path::Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// Expands a global setting: `${env:..}`, `${storage.NAME}` and `${launcher.*}` only.
+pub fn expand_global(input: &str, global: &crate::GlobalDefaults) -> Result<String, String> {
+    let env = |name: &str| std::env::var(name).ok();
+    let storage = crate::storage::Storage::new(&global.storage, &env);
+    let storage_var = |name: &str| storage.get(name);
+    let vars = Vars {
+        game_id: String::new(),
+        game_app_id: None,
+        game_root: None,
+        game_executable: None,
+        launcher_cwd: std::env::current_dir().ok().map(|p| path_str(&p)),
+        launcher_dir: std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(path_str)),
+        mode_id: String::new(),
+        runner_id: String::new(),
+        env: &env,
+        storage: &storage_var,
+    };
+    if input.contains("${game.") || input.contains("${mode.") || input.contains("${runner.") {
+        return Err(format!("{input:?}: only env, storage and launcher variables here"));
+    }
+    expand(input, &vars)
+}
+
 /// Expands every string of `config` in place and returns the final variables.
 pub(crate) fn expand_config<'a>(
     config: &mut ResolvedConfig,

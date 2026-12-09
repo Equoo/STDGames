@@ -10,6 +10,10 @@ root = "${launcher.cwd}/examples/spacewar/root"
 executable = "REPO.exe"
 args = []
 
+# Sync saves with REPO's Steam Cloud around each launch (`stdgames steam login` first).
+# [saves]
+# steam_cloud = true
+
 [modes.steam]
 enabled = true
 

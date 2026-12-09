@@ -1,6 +1,7 @@
 //! The configuration cascade: global -> runner -> game -> mode.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -27,6 +28,78 @@ pub struct GlobalDefaults {
     /// Environment added on matching machines, over `env`.
     #[serde(default)]
     pub host_env: Vec<HostEnv>,
+    /// Where games with `install` come from and go.
+    #[serde(default)]
+    pub download: DownloadConfig,
+}
+
+/// `[download]`: the game server and the install folder.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadConfig {
+    /// The game server's URL.
+    pub server: Option<String>,
+    /// File holding the download token.
+    #[serde(default = "default_token_file")]
+    pub token_file: String,
+    /// Installs go to `<dir>/<game>/`.
+    #[serde(default = "default_install_dir")]
+    pub dir: String,
+    /// Sharing games with the LAN.
+    #[serde(default)]
+    pub lan: LanSettings,
+}
+
+/// `[download.lan]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LanSettings {
+    /// Ask LAN peers before the game server.
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// UDP port for discovery, and the preferred TCP port for serving.
+    #[serde(default = "default_lan_port")]
+    pub port: u16,
+    /// `host:port` peers asked directly, for networks without multicast.
+    #[serde(default)]
+    pub peers: Vec<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_lan_port() -> u16 {
+    41_235
+}
+
+impl Default for LanSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            port: default_lan_port(),
+            peers: Vec::new(),
+        }
+    }
+}
+
+fn default_token_file() -> String {
+    "${storage.data}/download/token".to_string()
+}
+
+fn default_install_dir() -> String {
+    "${storage.scratch}/games".to_string()
+}
+
+impl Default for DownloadConfig {
+    fn default() -> Self {
+        Self {
+            server: None,
+            token_file: default_token_file(),
+            dir: default_install_dir(),
+            lan: LanSettings::default(),
+        }
+    }
 }
 
 /// A `[[host_env]]` entry: `env` applies when the machine fits `match`.
@@ -92,10 +165,18 @@ pub fn resolve_config(
             game_id: game_id.0.clone(),
             field: "target",
         })?;
-    let root = game.root.clone().ok_or_else(|| ConfigError::MissingField {
-        game_id: game_id.0.clone(),
-        field: "root",
-    })?;
+    let installed = game
+        .install
+        .as_ref()
+        .map(|i| PathBuf::from(format!("{}/{}/current", global.download.dir, i.game)));
+    let root = game
+        .root
+        .clone()
+        .or(installed)
+        .ok_or_else(|| ConfigError::MissingField {
+            game_id: game_id.0.clone(),
+            field: "root",
+        })?;
     let executable = game
         .executable
         .clone()

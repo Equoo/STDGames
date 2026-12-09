@@ -38,8 +38,18 @@ pub struct PartialGameConfig {
     pub client: Option<ClientConfig>,
     /// Small files kept across launches.
     pub persist: Option<PersistConfig>,
+    /// Installed from the game server; `root` then defaults to the install.
+    pub install: Option<InstallConfig>,
     /// Per-mode overrides.
     pub modes: Option<BTreeMap<ModeId, PartialModeConfig>>,
+}
+
+/// `install = { game = "repo" }`: the game's id on the game server.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstallConfig {
+    /// The id the game is published under.
+    pub game: String,
 }
 
 /// One mode's override of the game configuration.

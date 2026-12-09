@@ -2,6 +2,7 @@
 
 mod client;
 mod defaults;
+mod download;
 mod emulator;
 mod explain;
 mod loading;
@@ -11,6 +12,7 @@ mod registry;
 mod run;
 mod saves;
 mod settings;
+mod steam;
 mod storage;
 mod style;
 
@@ -87,6 +89,31 @@ enum Command {
         #[command(subcommand)]
         command: client::ClientCommand,
     },
+    /// Steam login for Steam Cloud, and syncing a game's saves by hand.
+    Steam {
+        #[command(subcommand)]
+        command: steam::SteamCommand,
+    },
+    /// Install a game with `install` from the game server, or resume its download.
+    Install {
+        #[arg(long, help = GAME_HELP)]
+        game: String,
+    },
+    /// Update a game, or every installed game, to the server's latest version.
+    Update {
+        #[arg(long, help = GAME_HELP)]
+        game: Option<String>,
+    },
+    /// Remove an installed game.
+    Uninstall {
+        #[arg(long, help = GAME_HELP)]
+        game: String,
+    },
+    /// The game server: token, available games, installed games.
+    Download {
+        #[command(subcommand)]
+        command: download::DownloadCommand,
+    },
     /// Where each `[storage.NAME]` is and how much stdgames uses there.
     Storage,
     /// A player's session (café kiosk, logout hook).
@@ -139,6 +166,15 @@ fn main() -> ExitCode {
         Command::Saves { command } => saves::run(command).map(|()| ExitCode::SUCCESS),
         Command::Settings { command } => settings::run(command).map(|()| ExitCode::SUCCESS),
         Command::Client { command } => client::run(command).map(|()| ExitCode::SUCCESS),
+        Command::Steam { command } => steam::run(command).map(|()| ExitCode::SUCCESS),
+        Command::Install { game } => download::install_command(&game).map(|()| ExitCode::SUCCESS),
+        Command::Update { game } => {
+            download::update_command(game.as_deref()).map(|()| ExitCode::SUCCESS)
+        }
+        Command::Uninstall { game } => {
+            download::uninstall_command(&game).map(|()| ExitCode::SUCCESS)
+        }
+        Command::Download { command } => download::run(command).map(|()| ExitCode::SUCCESS),
         Command::Storage => storage::run().map(|()| ExitCode::SUCCESS),
         Command::Session {
             command: SessionCommand::End,

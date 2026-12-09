@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Games from the game server (`stdg-download`): `install = { game = "..." }`
+  in a game config and `[download]` in `defaults/global.toml`. Launches
+  install or update first. Updates only download changed chunks, an
+  interrupted download resumes, and a running game keeps its version.
+  `stdgames install|update|uninstall` and `stdgames download
+  token|list|status`.
+- Games are shared on the LAN: `stdgames download serve` offers the
+  installed versions, found by UDP multicast or a static `peers` list
+  (`[download.lan]`). Installs take chunks from peers first, checked against
+  their hash, and fall back to the game server.
+- `stdgames-server` (`stdg-server`) publishes installed game folders as
+  content-defined, zstd-compressed chunks named by their BLAKE3 hash
+  (`stdg-depot`). Updates only add changed chunks; `gc` drops old versions.
+  It serves them over HTTP with per-user tokens limited to chosen games,
+  and supports `Range`.
+- Steam Cloud for save profiles: `[saves] steam_cloud = true` pulls the
+  game's cloud files before a launch and pushes changes after it, through
+  the protocol the Steam client uses (`stdg-steamcloud`). Conflicts keep
+  the older copy in `.steam-cloud-conflicts/`; offline launches still
+  start. `stdgames steam login|logout|cloud|pull|push`.
 - `stdgames settings capture` also reads a preset's INI, JSON and registry
   values back from the game and writes them into the game config, keeping
   its comments and layout; keys the game's files lack are listed and kept.

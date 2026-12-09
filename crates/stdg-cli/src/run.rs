@@ -37,6 +37,8 @@ pub(crate) fn run(
     program: Program,
 ) -> anyhow::Result<u8> {
     let (registry, mut plan) = load_plan(game_id_str, mode_id_str, profile)?;
+    // Held until the game exits, so an update does not delete its files.
+    let _in_use = crate::download::ensure_for_launch(game_id_str)?;
 
     if program == Program::Shell {
         plan.config.executable = PathBuf::from("/bin/bash");

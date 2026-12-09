@@ -11,13 +11,39 @@ use stdg_core::{
 use crate::fs_util::copy_tree;
 use crate::{GameSaves, Location, Os, PathContext, ProfileLock, ProfileName, SavesError, resolve};
 
-/// Steam Cloud sync around a launch; the hook for a future Steam Cloud helper.
+/// Cloud sync around a launch, e.g. Steam Cloud.
 pub trait CloudSync: Send + Sync + std::fmt::Debug {
-    /// Brings cloud files into `profile_dir` before the game starts.
-    fn pull(&self, profile_dir: &Path) -> Result<(), SavesError>;
-    /// Sends `profile_dir`'s cloud files back after the game exits.
-    fn push(&self, profile_dir: &Path) -> Result<(), SavesError>;
+    /// Brings cloud files into the profile before the game starts.
+    fn pull(&self, files: &CloudFiles) -> Result<(), SavesError>;
+    /// Sends the profile's changes back after the game exits.
+    fn push(&self, files: &CloudFiles) -> Result<(), SavesError>;
 }
+
+/// The save files of one launch, as a cloud sync sees them.
+#[derive(Debug, Clone)]
+pub struct CloudFiles {
+    /// The profile; a sync keeps its state here.
+    pub profile_dir: PathBuf,
+    /// What the game's paths stand for.
+    pub cx: PathContext,
+    /// Save dirs: as the game sees them, and where they are in the profile.
+    pub dirs: Vec<(PathBuf, PathBuf)>,
+}
+
+/// The save dirs bound by a launch's `bindings`, for [`CloudFiles::dirs`].
+pub fn save_dirs(bindings: &[Binding]) -> Vec<(PathBuf, PathBuf)> {
+    bindings
+        .iter()
+        .filter(|b| b.purpose.0.starts_with(SAVES_PURPOSE))
+        .filter_map(|b| match &b.source {
+            PathValue::Translated { host, guest } => Some((guest.clone(), host.clone())),
+            PathValue::Host(_) => None,
+        })
+        .collect()
+}
+
+/// The `purpose` of a save dir's binding starts with this.
+const SAVES_PURPOSE: &str = "saves (";
 
 /// Keeps the game dir read-only and binds the profile's save dirs.
 #[derive(Debug)]
@@ -224,8 +250,7 @@ fn overlay_work(path: &Path) -> PathBuf {
 /// Holds the profile lock while the game runs, then pushes to the cloud.
 #[derive(Debug)]
 struct ProfileGuard {
-    profile_dir: PathBuf,
-    cloud: Option<Arc<dyn CloudSync>>,
+    cloud: Option<(Arc<dyn CloudSync>, CloudFiles)>,
     /// Released after the push, when the guard is dropped.
     _lock: Option<ProfileLock>,
 }
@@ -238,10 +263,10 @@ impl SessionGuard for ProfileGuard {
 
 impl Drop for ProfileGuard {
     fn drop(&mut self) {
-        if let Some(cloud) = &self.cloud
-            && let Err(e) = cloud.push(&self.profile_dir)
+        if let Some((cloud, files)) = &self.cloud
+            && let Err(e) = cloud.push(files)
         {
-            tracing::error!("Steam Cloud push failed: {e}");
+            tracing::error!("cloud push failed, the saves stay in the profile: {e}");
         }
     }
 }
@@ -303,15 +328,15 @@ impl Layer for SavesLayer {
                     guest: bind.guest,
                 },
                 mode: BindMode::ReadWrite,
-                purpose: BindPurpose(format!("saves ({})", bind.store_rel.display())),
+                purpose: BindPurpose(format!("{SAVES_PURPOSE}{})", bind.store_rel.display())),
             });
         }
         needs
     }
 
     fn prepare(&self, ctx: &mut LaunchCtx) -> Result<Box<dyn SessionGuard>, CoreError> {
-        let profile_dir = self.saves.profile_dir(&self.profile);
         let mut lock = None;
+        let mut cloud = None;
         if !ctx.is_dry_run() {
             lock = Some(
                 self.saves
@@ -319,16 +344,30 @@ impl Layer for SavesLayer {
                     .map_err(|e| self.failure(&e))?,
             );
             let root = self.root_or_direct(ctx);
-            self.create_dirs(&root, &self.binds(ctx, &root))
+            let binds = self.binds(ctx, &root);
+            self.create_dirs(&root, &binds)
                 .map_err(|e| self.failure(&e))?;
-            if let Some(cloud) = &self.cloud {
-                cloud.pull(&profile_dir).map_err(|e| self.failure(&e))?;
+            if let Some(sync) = &self.cloud {
+                let files = CloudFiles {
+                    profile_dir: self.saves.profile_dir(&self.profile),
+                    cx: PathContext::from_env(self.os, ctx.wine_prefix.clone()),
+                    dirs: binds
+                        .iter()
+                        .map(|b| {
+                            (
+                                b.guest.clone(),
+                                self.saves.path_dir(&self.profile, &b.store_rel),
+                            )
+                        })
+                        .collect(),
+                };
+                // Offline, the game still starts; the push after it sorts out conflicts.
+                if let Err(e) = sync.pull(&files) {
+                    tracing::warn!("cloud pull failed, starting with the profile's saves: {e}");
+                }
+                cloud = Some((Arc::clone(sync), files));
             }
         }
-        Ok(Box::new(ProfileGuard {
-            profile_dir,
-            cloud: self.cloud.clone(),
-            _lock: lock,
-        }))
+        Ok(Box::new(ProfileGuard { cloud, _lock: lock }))
     }
 }

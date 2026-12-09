@@ -1,7 +1,7 @@
 //! Wires every runner/layer implementation crate into one `Registry`.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use stdg_core::{ConfigError, CoreError, Layer, LayerId, LayerRef, ResolvedConfig, SAVES_LAYER_ID};
 use stdg_layers_compat::{ProtonLayer, WineLayer};
@@ -18,7 +18,8 @@ use stdg_registry::Registry;
 use stdg_runners_emulator::{EmulatorManifest, EmulatorRunner};
 use stdg_runners_native::NativeLinuxRunner;
 use stdg_runners_windows::WindowsRunner;
-use stdg_saves::{GameSaves, ManifestIndex, Os, SavesLayer};
+use stdg_saves::{CloudSync, GameSaves, ManifestIndex, Os, SavesLayer};
+use stdg_steamcloud::{Login, SteamCloud};
 
 type LayerResult = Result<Box<dyn Layer>, CoreError>;
 
@@ -334,8 +335,22 @@ fn saves_layer(c: &ResolvedConfig) -> LayerResult {
         profile,
         rules,
         notice,
-        cloud: None,
+        cloud: steam_cloud(c).map_err(failure)?,
     }))
+}
+
+/// Steam Cloud for the game, when `[saves] steam_cloud` is on.
+fn steam_cloud(c: &ResolvedConfig) -> Result<Option<Arc<dyn CloudSync>>, String> {
+    if !c.saves.steam_cloud {
+        return Ok(None);
+    }
+    let app = c
+        .app_id
+        .as_deref()
+        .and_then(|id| id.parse().ok())
+        .ok_or("`[saves] steam_cloud` needs the game's numeric `app_id`")?;
+    let login = Login::default_path().ok_or("no home dir for the Steam login")?;
+    Ok(Some(Arc::new(SteamCloud { app, login })))
 }
 
 /// `STDG_CONTY_USERNS` when set, else on unless fusermount is setuid root.

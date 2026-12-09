@@ -37,6 +37,18 @@ VKD3D_SHADER_CACHE_PATH = "${storage.scratch}/cache/${game.id}/vkd3d"
 match = { gpu_vendor = "amd" }
 env = { DRI_PRIME = "1" }
 
+# Games with `install = { game = "..." }` come from this game server
+# (`stdgames-server`); `stdgames download token` keeps its token.
+# [download]
+# server = "https://games.example.org"
+# token_file = "${storage.data}/download/token"
+# dir = "${storage.scratch}/games"
+# Installs ask LAN peers first; `stdgames download serve` shares this machine's.
+# [download.lan]
+# enabled = true
+# port = 41235
+# peers = []          # "host:port", when multicast is blocked
+
 # Named locations for `${storage.NAME}`: the first usable candidate wins
 # (writable ones are created). Change them for another environment.
 # Big, local, may be wiped: store installs, caches.

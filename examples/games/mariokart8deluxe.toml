@@ -1,0 +1,13 @@
+# A Switch game (.nsp or .xci), run with Eden (examples/emulators/eden.toml).
+# Its saves live in Eden's NAND, kept by the client's [persist].
+target = { kind = "rom", value = "switch" }
+root = "/goinfre/${env:USER}"
+executable = "mariokart8deluxe.nsp"
+args = []
+
+[modes.default]
+enabled = true
+
+[modes.fullscreen]
+enabled = true
+args = ["-f"]

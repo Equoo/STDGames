@@ -17,6 +17,9 @@ pub enum SavesError {
         #[source]
         source: std::io::Error,
     },
+    /// A Steam Cloud sync failed.
+    #[error("Steam Cloud: {0}")]
+    Cloud(String),
     /// A `[persist]` path that leaves its dir.
     #[error("{0}")]
     Invalid(String),

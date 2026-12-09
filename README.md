@@ -20,6 +20,10 @@ file → the selected mode.
 | `stdg-exec` | Pipeline execution, process spawning, cgroups |
 | `stdg-runners-*` | Native, Windows and emulator runners |
 | `stdg-layers-*` | Sandbox, runtime, compat, Steam API and supervision layers |
+| `stdg-saves`, `stdg-settings` | Save profiles and settings presets |
+| `stdg-steamcloud` | Steam login and Steam Cloud sync |
+| `stdg-depot` | Game download format: manifests and chunks |
+| `stdg-server` | The `stdgames-server` binary, which publishes and serves games |
 | `stdg-cli` | The `stdgames` binary |
 
 
@@ -83,6 +87,7 @@ bind-mounted from the profile.
 manifest_name = "R.E.P.O."                   # default: looked up by app_id
 paths = ["<winAppData>/Studio/Game"]          # Ludusavi syntax, added to the manifest's
 profile = "main"                              # default: the current profile
+steam_cloud = true                            # sync with the game's Steam Cloud (app_id)
 ```
 
 Profiles live in `~/.local/share/stdgames/saves/<game>/<profile>/`: `root/`
@@ -101,7 +106,26 @@ cargo run -p stdg-cli -- saves import --game repo --name shared --file sr.tar.gz
 cargo run -p stdg-cli -- run --game repo --mode steam --profile shared
 ```
 
-Steam Cloud files (`<root>/userdata/...` in the manifest) are not synced yet.
+### Steam Cloud
+
+With `steam_cloud = true`, a launch pulls the game's Steam Cloud files into the
+profile before the game and pushes its changes after it, as the Steam client
+does but without it. Cloud names like `%WinAppDataLocalLow%Studio/Game/x.sav`
+land in the launch's save dirs; new files are sent when they sit next to the
+cloud's files with one of their extensions (so logs stay out). When both sides
+changed a file, the newer wins and the other copy goes to
+`.steam-cloud-conflicts/` in the profile. Offline, the game starts anyway.
+
+```sh
+cargo run -p stdg-cli -- steam login                 # password + Steam Guard, once
+cargo run -p stdg-cli -- steam cloud 3241660         # list a game's cloud files
+cargo run -p stdg-cli -- steam pull --game repo --mode steam   # sync by hand
+cargo run -p stdg-cli -- steam push --game repo --mode steam
+```
+
+The login is a refresh token in `~/.local/share/stdgames/steam-cloud/login.json`
+(readable only by you, valid for months). Files a game keeps through the Steam
+API only (`<root>/userdata/...`, no `%Token%` in their name) are not synced.
 
 ### Clients (stores, emulators)
 
@@ -149,6 +173,101 @@ prefix_path = "~/.local/share/stdgames/prefixes/${game.id}"
 ```
 
 An unknown or unset variable is a configuration error.
+
+## Game downloads
+
+A game config with `install` comes from the game server (see below); its
+`root` defaults to the install. The launcher's `[download]` in
+`defaults/global.toml`:
+
+```toml
+[download]
+server = "https://games.example.org"
+# token_file = "${storage.data}/download/token"   # default
+# dir = "${storage.scratch}/games"                # default
+```
+
+```toml
+# games/repo.toml
+install = { game = "repo" }   # the id on the server; no `root` needed
+```
+
+```sh
+stdgames download token          # asks the token and keeps it (0600)
+stdgames download list           # games on the server, installed or not
+stdgames install --game repo     # also resumes an interrupted install
+stdgames update                  # every installed game, or --game repo
+stdgames download status
+stdgames uninstall --game repo
+```
+
+- **On a launch:** a game with `install` is installed or updated first. If
+  the server can't be reached, the installed version starts anyway.
+- **Updates:** only changed chunks are downloaded; the rest is copied from
+  the installed version. `current` switches once the new version is
+  complete.
+- **Running games:** a running game holds its version, so an update leaves
+  it in place and removes it later.
+- **Resume:** progress is saved every 2 s, so an interrupted download only
+  repeats the last few seconds.
+
+### Sharing with the LAN
+
+Machines share their installed games: an install asks LAN peers first and
+uses the game server only for what no peer can give.
+
+```toml
+[download.lan]
+enabled = true      # default
+port = 41235        # UDP discovery; also the TCP port served on, if free
+peers = []          # "host:port" asked directly when multicast is blocked
+```
+
+```sh
+stdgames download serve     # share until stopped; examples/session/stdgames-share.service
+```
+
+- **Discovery:** machines announce their versions by UDP multicast on
+  `239.255.77.77` (TTL 1, so the LAN only). An install also asks for its
+  version and waits up to 1.5 s for answers.
+- **Access:** a peer only serves a chunk to a request naming the version's
+  manifest id, which comes from the game server with a token.
+- **Checks:** every chunk is checked against its hash on both sides. A peer
+  that fails or sends bad data is dropped, and its chunks come from the game
+  server.
+
+## Game server
+
+`stdgames-server` publishes installed game folders and serves them to the
+launcher. A library is a folder of plain files:
+
+```
+games/<game>.json        versions, the latest one first to install
+manifests/<id>.json      a version's files and their chunks
+chunks/ab/<id>.zst       zstd chunks named by the BLAKE3 hash of their content
+tokens.toml              users, token hashes and the games they may download
+```
+
+Files are cut into chunks of about 1 MiB at content-defined boundaries. An
+update only adds the chunks that changed, and identical chunks are stored
+once.
+
+```sh
+stdgames-server -L /srv/games publish --game repo --version 2026-12-09 /path/to/REPO
+stdgames-server -L /srv/games token add --name alice --games repo,freeways  # prints the token once
+stdgames-server -L /srv/games serve --listen 0.0.0.0:8080
+stdgames-server -L /srv/games gc --keep 2      # drop old versions and their chunks
+```
+
+Every request needs `Authorization: Bearer <token>`:
+- `GET /v1/games` lists the games the token may download;
+- `GET /v1/games/<game>` gives the game's index;
+- `GET /v1/manifests/<id>` and `GET /v1/chunks/<id>` serve only what belongs
+  to those games, with `Range` support.
+
+Publishing, `gc` and token changes apply within 2 s, without a restart. The
+server speaks plain HTTP; put a TLS reverse proxy (e.g. Caddy) in front of it
+on the internet.
 
 ## Contributing
 

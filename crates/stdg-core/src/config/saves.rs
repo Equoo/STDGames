@@ -26,6 +26,10 @@ pub struct SavesConfig {
     /// shared storage.
     #[serde(default)]
     pub overlays: Vec<Overlay>,
+    /// Sync the save dirs with the game's Steam Cloud (`app_id`) around each
+    /// launch; needs `stdgames steam login`.
+    #[serde(default)]
+    pub steam_cloud: bool,
 }
 
 /// `lower` shown under `path`; writes land in `path` itself, as the host sees it.

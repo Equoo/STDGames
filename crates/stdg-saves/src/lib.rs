@@ -26,7 +26,7 @@ pub mod persist;
 mod profile;
 
 pub use error::SavesError;
-pub use layer::{CloudSync, SavesLayer};
+pub use layer::{CloudFiles, CloudSync, SavesLayer, save_dirs};
 pub use location::{Location, Os, PathContext, literal_path, resolve};
 pub use manifest::{Condition, MANIFEST_URL, ManifestIndex, SaveRule};
 pub use profile::{GameSaves, ProfileLock, ProfileName};
