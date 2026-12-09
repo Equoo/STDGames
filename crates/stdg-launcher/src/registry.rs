@@ -1,4 +1,7 @@
 //! Wires every runner/layer implementation crate into one `Registry`.
+//!
+//! Emulator manifests are read from `emulators/` then `examples/emulators/`,
+//! relative to the working directory.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -21,9 +24,15 @@ use stdg_runners_windows::WindowsRunner;
 use stdg_saves::{CloudSync, GameSaves, ManifestIndex, Os, SavesLayer};
 use stdg_steamcloud::{Login, SteamCloud};
 
+use crate::paths::{data_home, manifest_index_path, saves_store};
+
 type LayerResult = Result<Box<dyn Layer>, CoreError>;
 
-pub(crate) fn build_registry() -> Registry {
+/// The log target these warnings always had in the `stdgames` CLI.
+const LOG_TARGET: &str = "stdgames::registry";
+
+/// Every runner and layer the runtime knows, ready to resolve a plan.
+pub fn build_registry() -> Registry {
     let mut registry = Registry::new();
 
     registry.register_runner(Box::new(NativeLinuxRunner));
@@ -213,32 +222,11 @@ fn app_id(r: &LayerRef, c: &ResolvedConfig) -> Option<String> {
         .or_else(|| c.app_id.clone())
 }
 
-/// `$XDG_DATA_HOME` or `~/.local/share`.
-pub(crate) fn data_home() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-}
-
 /// `steam_stub_dir` param, else `<data home>/stdgames/steam-stub`.
 fn steam_stub_dir(r: &LayerRef) -> Option<PathBuf> {
     r.param("steam_stub_dir")
         .map(PathBuf::from)
         .or_else(|| data_home().map(|d| d.join("stdgames/steam-stub")))
-}
-
-/// `<data home>/stdgames/saves`.
-pub(crate) fn saves_store() -> anyhow::Result<PathBuf> {
-    data_home()
-        .map(|d| d.join("stdgames/saves"))
-        .ok_or_else(|| anyhow::anyhow!("neither XDG_DATA_HOME nor HOME is set"))
-}
-
-/// `<data home>/stdgames/ludusavi/index.json`.
-pub(crate) fn manifest_index_path() -> anyhow::Result<PathBuf> {
-    data_home()
-        .map(|d| d.join("stdgames/ludusavi/index.json"))
-        .ok_or_else(|| anyhow::anyhow!("neither XDG_DATA_HOME nor HOME is set"))
 }
 
 /// The manifest index, read once per process; `Err` holds why it is unusable.
@@ -380,25 +368,28 @@ fn bool_param(r: &LayerRef, param: &'static str, default: bool) -> Result<bool, 
     }
 }
 
-/// Loads every `*.toml` emulator manifest in `dir`.
 /// Manifest dirs, the first match winning: local ones, then the examples.
 const EMULATOR_DIRS: [&str; 2] = ["emulators", "examples/emulators"];
 
-/// Every emulator manifest, in lookup order.
-pub(crate) fn emulator_manifests() -> Vec<EmulatorManifest> {
+/// Every emulator manifest, in lookup order; unreadable ones are skipped with a warning.
+pub fn emulator_manifests() -> Vec<EmulatorManifest> {
     EMULATOR_DIRS
         .iter()
         .flat_map(|dir| load_emulator_manifests(Path::new(dir)))
         .collect()
 }
 
-/// Sorted by file name, so the first match is stable.
+/// Every `*.toml` emulator manifest in `dir`, sorted by file name so the first match is stable.
 fn load_emulator_manifests(dir: &Path) -> Vec<EmulatorManifest> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
         Err(e) => {
-            tracing::warn!("cannot read emulator manifests in {}: {e}", dir.display());
+            tracing::warn!(
+                target: LOG_TARGET,
+                "cannot read emulator manifests in {}: {e}",
+                dir.display()
+            );
             return Vec::new();
         }
     };
@@ -415,7 +406,11 @@ fn load_emulator_manifests(dir: &Path) -> Vec<EmulatorManifest> {
             .and_then(|s| EmulatorManifest::from_toml_str(&s).map_err(|e| e.to_string()));
         match loaded {
             Ok(manifest) => manifests.push(manifest),
-            Err(e) => tracing::warn!("skipping emulator manifest {}: {e}", path.display()),
+            Err(e) => tracing::warn!(
+                target: LOG_TARGET,
+                "skipping emulator manifest {}: {e}",
+                path.display()
+            ),
         }
     }
     manifests

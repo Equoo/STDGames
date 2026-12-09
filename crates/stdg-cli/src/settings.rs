@@ -3,10 +3,11 @@
 use anyhow::Context as _;
 use clap::Subcommand;
 use stdg_core::{Binding, LaunchCtx, Plan, RunKind, WinePrefix};
+use stdg_launcher::library::find_config;
+use stdg_launcher::plan::load_plan;
 use stdg_saves::{Os, PathContext};
 use stdg_settings::{Action, HostFacts, SettingsError, Write};
 
-use crate::loading::{find_game_config, load_plan};
 use crate::preset_toml;
 use crate::{GAME_HELP, MODE_HELP, PROFILE_HELP};
 
@@ -162,7 +163,7 @@ pub(crate) fn run(command: SettingsCommand) -> anyhow::Result<()> {
             for key in &captured.missing {
                 println!("not in the game's files, kept: {key}");
             }
-            let path = find_game_config(&plan.game_id).context("game config moved")?;
+            let path = find_config(&plan.game_id).context("game config moved")?;
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("reading {}", path.display()))?;
             let (text, changed) = preset_toml::update(&text, &old, &captured.preset)

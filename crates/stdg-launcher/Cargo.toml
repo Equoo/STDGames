@@ -1,0 +1,36 @@
+[package]
+name = "stdg-launcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+stdg-core = { workspace = true }
+stdg-plan = { workspace = true }
+stdg-registry = { workspace = true }
+stdg-exec = { workspace = true }
+stdg-runners-native = { workspace = true }
+stdg-runners-windows = { workspace = true }
+stdg-runners-emulator = { workspace = true }
+stdg-layers-sandbox = { workspace = true }
+stdg-layers-runtime = { workspace = true }
+stdg-layers-compat = { workspace = true }
+stdg-layers-steamapi = { workspace = true }
+stdg-layers-supervision = { workspace = true }
+stdg-saves = { workspace = true }
+stdg-settings = { workspace = true }
+stdg-steamcloud = { workspace = true }
+stdg-download = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+stdg-depot = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -4,7 +4,9 @@ mod install;
 pub mod lan;
 mod remote;
 
-pub use install::{InUse, Installed, Outcome, Progress, install, installed, uninstall};
+pub use install::{
+    InUse, Installed, Outcome, Progress, install, install_cancellable, installed, uninstall,
+};
 pub use remote::{GameIndex, Release, Remote, Source};
 
 use std::path::PathBuf;
@@ -24,6 +26,9 @@ pub enum Error {
     /// Bad data, from the server or on disk.
     #[error(transparent)]
     Depot(#[from] stdg_depot::Error),
+    /// The install was cancelled; what it wrote is kept for the next attempt.
+    #[error("cancelled")]
+    Cancelled,
     /// A local file could not be read or written.
     #[error("{}: {source}", path.display())]
     Io {

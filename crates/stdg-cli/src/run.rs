@@ -7,9 +7,9 @@ use std::process::ExitStatus;
 use anyhow::Context as _;
 use stdg_core::{LaunchCtx, RunKind};
 use stdg_exec::{DisplayCommand, run_pipeline, spawn_and_wait};
+use stdg_launcher::plan::load_plan;
 
 use crate::client;
-use crate::loading::load_plan;
 use crate::persist::Persist;
 use crate::settings;
 
@@ -56,7 +56,7 @@ pub(crate) fn run(
         std::fs::create_dir_all(&plan.config.root)?;
         client::setup(&plan.game_id.0, client)?;
     }
-    if let Some(emulator) = crate::emulator::client_for(&plan.config)? {
+    if let Some(emulator) = stdg_launcher::emulator::client_for(&plan.config)? {
         std::fs::create_dir_all(&emulator.config.root)?;
         if let Some(config) = &emulator.config.client {
             client::setup(&emulator.id, config)?;

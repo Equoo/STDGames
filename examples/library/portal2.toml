@@ -1,0 +1,13 @@
+app_id = "620"
+target = { kind = "windows" }
+root = "${storage.shared}/games/portal2"
+executable = "portal2.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Portal 2"
+short_description = "Think with portals, alone or with a friend."
+tags = ["Puzzle", "Co-op"]

@@ -1,0 +1,13 @@
+app_id = "460950"
+target = { kind = "windows" }
+root = "${storage.shared}/games/katanazero"
+executable = "KatanaZERO.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Katana ZERO"
+short_description = "One-hit-kill neo-noir action."
+tags = ["Action", "Platformer"]

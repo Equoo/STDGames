@@ -1,0 +1,13 @@
+app_id = "1030300"
+target = { kind = "windows" }
+root = "${storage.shared}/games/hollowknightsilksong"
+executable = "Hollow Knight Silksong.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Hollow Knight: Silksong"
+short_description = "Hornet climbs a haunted kingdom of silk and song."
+tags = ["Metroidvania", "Action"]

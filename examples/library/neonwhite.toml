@@ -1,0 +1,13 @@
+app_id = "1533420"
+target = { kind = "windows" }
+root = "${storage.shared}/games/neonwhite"
+executable = "neonwhite/Neon White.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Neon White"
+short_description = "Speedrun heaven as a demon slayer."
+tags = ["FPS", "Speedrun"]

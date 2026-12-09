@@ -197,28 +197,43 @@ impl PendingLogin {
     pub fn wait(self, timeout: Duration) -> Result<Login, Error> {
         let start = Instant::now();
         while start.elapsed() < timeout {
-            let status = api(
-                "IAuthenticationService/PollAuthSessionStatus",
-                &json!({ "client_id": self.client_id, "request_id": self.request_id }),
-            )?;
-            if let Some(refresh_token) = status["refresh_token"].as_str() {
-                return Ok(Login {
-                    account: status["account_name"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_string(),
-                    steamid: self
-                        .steamid
-                        .parse()
-                        .map_err(|_| Error::Logon("Steam gave no SteamID".to_string()))?,
-                    refresh_token: refresh_token.to_string(),
-                });
+            if let Some(login) = self.poll()? {
+                return Ok(login);
             }
             std::thread::sleep(self.interval);
         }
         Err(Error::Logon(
             "the login was not confirmed in time".to_string(),
         ))
+    }
+
+    /// Asks Steam once whether the login is confirmed yet.
+    ///
+    /// [`PendingLogin::wait`] polls this every [`PendingLogin::interval`].
+    pub fn poll(&self) -> Result<Option<Login>, Error> {
+        let status = api(
+            "IAuthenticationService/PollAuthSessionStatus",
+            &json!({ "client_id": self.client_id, "request_id": self.request_id }),
+        )?;
+        let Some(refresh_token) = status["refresh_token"].as_str() else {
+            return Ok(None);
+        };
+        Ok(Some(Login {
+            account: status["account_name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            steamid: self
+                .steamid
+                .parse()
+                .map_err(|_| Error::Logon("Steam gave no SteamID".to_string()))?,
+            refresh_token: refresh_token.to_string(),
+        }))
+    }
+
+    /// How often Steam wants [`PendingLogin::poll`] called.
+    pub fn interval(&self) -> Duration {
+        self.interval
     }
 }
 

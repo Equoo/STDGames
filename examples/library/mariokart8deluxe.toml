@@ -1,0 +1,16 @@
+target = { kind = "rom", value = "switch" }
+root = "/goinfre/${env:USER}"
+executable = "mariokart8deluxe.nsp"
+args = []
+
+[modes.default]
+enabled = true
+
+[modes.fullscreen]
+enabled = true
+args = ["-f"]
+
+[metadata]
+name = "Mario Kart 8 Deluxe"
+short_description = "Kart racing on the Switch."
+tags = ["Racing", "Party"]

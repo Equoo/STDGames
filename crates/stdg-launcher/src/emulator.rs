@@ -4,18 +4,23 @@
 use stdg_core::{ResolvedConfig, TargetKind};
 use stdg_runners_emulator::IfRunning;
 
-use crate::client::DEFAULT_MODE;
-use crate::loading::load_plan;
+use crate::clients::DEFAULT_MODE;
+use crate::plan::load_plan;
 
 /// The client a ROM game's emulator runs as.
-pub(crate) struct EmulatorClient {
-    pub(crate) id: String,
-    pub(crate) config: ResolvedConfig,
-    pub(crate) if_running: IfRunning,
+#[derive(Debug, Clone)]
+pub struct EmulatorClient {
+    /// The client's config id.
+    pub id: String,
+    /// The client's config, in its default mode.
+    pub config: ResolvedConfig,
+    /// What to do when the emulator already runs.
+    pub if_running: IfRunning,
 }
 
-/// `None` for other games and emulators without `client`.
-pub(crate) fn client_for(config: &ResolvedConfig) -> anyhow::Result<Option<EmulatorClient>> {
+/// The emulator client of a ROM game: `None` for other games and for
+/// emulators without `client`.
+pub fn client_for(config: &ResolvedConfig) -> anyhow::Result<Option<EmulatorClient>> {
     let TargetKind::Rom(platform) = &config.target else {
         return Ok(None);
     };
@@ -36,7 +41,7 @@ pub(crate) fn client_for(config: &ResolvedConfig) -> anyhow::Result<Option<Emula
 
 /// Gives a ROM game its emulator client's program, env (the game's wins),
 /// overlays and kept files (unless the game has its own).
-pub(crate) fn inherit(config: &mut ResolvedConfig) -> anyhow::Result<()> {
+pub fn inherit(config: &mut ResolvedConfig) -> anyhow::Result<()> {
     let Some(client) = client_for(config)? else {
         return Ok(());
     };

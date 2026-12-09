@@ -19,6 +19,7 @@ members = [
 	"crates/stdg-depot",
 	"crates/stdg-server",
 	"crates/stdg-download",
+	"crates/stdg-launcher",
 	"crates/stdg-cli",
 ]
 
@@ -46,6 +47,7 @@ stdg-settings = { path = "crates/stdg-settings" }
 stdg-steamcloud = { path = "crates/stdg-steamcloud" }
 stdg-depot = { path = "crates/stdg-depot" }
 stdg-download = { path = "crates/stdg-download" }
+stdg-launcher = { path = "crates/stdg-launcher" }
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

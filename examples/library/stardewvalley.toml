@@ -1,0 +1,13 @@
+app_id = "413150"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/stardewvalley"
+executable = "start.sh"
+args = []
+
+[modes.default]
+enabled = true
+
+[metadata]
+name = "Stardew Valley"
+short_description = "Inherit an old farm and build a new life."
+tags = ["Farming", "Cozy", "Co-op"]

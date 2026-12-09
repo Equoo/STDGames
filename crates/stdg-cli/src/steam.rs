@@ -1,16 +1,12 @@
 //! `stdgames steam ...`: the Steam login Steam Cloud uses, and syncs by hand.
 
 use std::io::{BufRead as _, Write as _};
-use std::time::Duration;
+use std::sync::atomic::AtomicBool;
 
-use anyhow::Context as _;
 use clap::Subcommand;
-use stdg_core::{LaunchCtx, RunKind};
-use stdg_saves::{CloudFiles, GameSaves, Os, PathContext, save_dirs};
-use stdg_steamcloud::{Direction, Guard, Login, Session, SteamCloud, begin_login};
+use stdg_launcher::steam::{self, Direction, Guard, LOGIN_TIMEOUT, Logout};
+use zeroize::Zeroizing;
 
-use crate::loading::load_plan;
-use crate::registry::saves_store;
 use crate::{GAME_HELP, MODE_HELP, PROFILE_HELP};
 
 #[derive(Debug, Subcommand)]
@@ -48,10 +44,6 @@ pub(crate) enum SteamCommand {
     },
 }
 
-fn login_path() -> anyhow::Result<std::path::PathBuf> {
-    Login::default_path().context("neither XDG_DATA_HOME nor HOME is set")
-}
-
 #[expect(clippy::print_stdout, reason = "a prompt")]
 fn ask(question: &str) -> anyhow::Result<String> {
     print!("{question}");
@@ -69,9 +61,9 @@ pub(crate) fn run(command: SteamCommand) -> anyhow::Result<()> {
                 Some(a) => a,
                 None => ask("Steam account name: ")?,
             };
-            let password = rpassword::prompt_password("Password: ")?;
-            let pending = begin_login(&account, &password)?;
-            match pending.guard {
+            let password = Zeroizing::new(rpassword::prompt_password("Password: ")?);
+            let flow = steam::begin_login(&account, &password)?;
+            match flow.guard() {
                 Guard::DeviceCode { or_approve } => {
                     let hint = if or_approve {
                         " (or approve on the phone, then press Enter)"
@@ -80,35 +72,28 @@ pub(crate) fn run(command: SteamCommand) -> anyhow::Result<()> {
                     };
                     let code = ask(&format!("Steam Guard code from the mobile app{hint}: "))?;
                     if !code.is_empty() {
-                        pending.submit_code(&code)?;
+                        flow.submit_code(&code)?;
                     }
                 }
                 Guard::EmailCode => {
-                    pending.submit_code(&ask("Steam Guard code from your email: ")?)?;
+                    flow.submit_code(&ask("Steam Guard code from your email: ")?)?;
                 }
                 Guard::Approve => println!("Approve the login on your phone or in the email."),
                 Guard::None => {}
             }
-            let login = pending.wait(Duration::from_secs(180))?;
-            let path = login_path()?;
-            login.save(&path)?;
+            let login = flow.wait(LOGIN_TIMEOUT, &AtomicBool::new(false))?;
             println!(
                 "logged in as {}; login kept in {}",
                 login.account,
-                path.display()
+                login.path.display()
             );
         }
-        SteamCommand::Logout => {
-            let path = login_path()?;
-            match std::fs::remove_file(&path) {
-                Ok(()) => println!("removed {}", path.display()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => println!("not logged in"),
-                Err(e) => return Err(e).context(format!("removing {}", path.display())),
-            }
-        }
+        SteamCommand::Logout => match steam::logout()? {
+            Logout::Removed(path) => println!("removed {}", path.display()),
+            Logout::NotLoggedIn => println!("not logged in"),
+        },
         SteamCommand::Cloud { app } => {
-            let login = Login::load(&login_path()?)?.ok_or(stdg_steamcloud::Error::NotLoggedIn)?;
-            let listing = Session::open(&login)?.list(app)?;
+            let listing = steam::cloud_files(app)?;
             println!("{} files, change {}", listing.files.len(), listing.change);
             for f in &listing.files {
                 println!("  {:>10}  {}", f.size, f.name);
@@ -136,38 +121,16 @@ fn sync(
     profile: Option<String>,
     direction: Direction,
 ) -> anyhow::Result<()> {
-    let (registry, plan) = load_plan(game, mode, profile)?;
-    let app = plan
-        .config
-        .app_id
-        .as_deref()
-        .and_then(|id| id.parse().ok())
-        .context("the game has no numeric `app_id`")?;
-    let ctx = LaunchCtx {
-        plan: plan.clone(),
-        session: stdg_exec::new_session_info(&std::env::temp_dir()),
-        bindings: Vec::new(),
-        run_kind: RunKind::DryRun,
-        wine_prefix: None,
-    };
-    let output = stdg_exec::run_pipeline(&registry, ctx)?;
-    let saves = GameSaves::new(&saves_store()?, &plan.game_id.0)?;
-    let profile = match &plan.config.saves.profile {
-        Some(name) => name.parse()?,
-        None => saves.current()?,
-    };
-    let _lock = saves.lock(&profile)?;
-    let files = CloudFiles {
-        profile_dir: saves.profile_dir(&profile),
-        cx: PathContext::from_env(Os::of(&plan.target), output.wine_prefix),
-        dirs: save_dirs(&output.bindings),
-    };
-    let cloud = SteamCloud {
-        app,
-        login: login_path()?,
-    };
-    let report = cloud.sync(&files, direction)?;
-    println!("{game} ({profile}): {report}");
+    let synced = steam::sync(
+        game,
+        mode,
+        profile,
+        direction,
+        |_| {},
+        &AtomicBool::new(false),
+    )?;
+    let report = &synced.report;
+    println!("{game} ({}): {report}", synced.profile);
     for name in &report.unmapped {
         println!("  not in a save dir of this launch: {name}");
     }

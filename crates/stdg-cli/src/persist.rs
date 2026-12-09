@@ -26,12 +26,12 @@ impl Persist {
         };
         let store = match &p.store {
             Some(store) => PathBuf::from(store),
-            None => crate::registry::data_home()
+            None => stdg_launcher::paths::data_home()
                 .context("neither XDG_DATA_HOME nor HOME is set")?
                 .join("stdgames/persist")
                 .join(&config.game_id.0),
         };
-        if let Ok(saves) = crate::registry::saves_store()
+        if let Ok(saves) = stdg_launcher::paths::saves_store()
             && store.starts_with(&saves)
         {
             // `saves export` archives would carry the logins.

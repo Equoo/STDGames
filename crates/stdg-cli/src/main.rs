@@ -1,14 +1,10 @@
 //! `stdgames`: debug CLI for the `STDGames` launch runtime.
 
 mod client;
-mod defaults;
 mod download;
-mod emulator;
 mod explain;
-mod loading;
 mod persist;
 mod preset_toml;
-mod registry;
 mod run;
 mod saves;
 mod settings;

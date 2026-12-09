@@ -8,7 +8,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write as _;
 use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -128,12 +128,35 @@ pub fn install(
     threads: usize,
     progress: &Progress,
 ) -> Result<Outcome, Error> {
+    install_cancellable(
+        dir,
+        game,
+        source,
+        threads,
+        progress,
+        &AtomicBool::new(false),
+    )
+}
+
+/// [`install`] that stops with [`Error::Cancelled`] soon after `cancel` is set.
+///
+/// A cancelled install is left like an interrupted one: the chunks written so
+/// far are recorded, `current` is untouched, and the next install resumes.
+pub fn install_cancellable(
+    dir: &Path,
+    game: &str,
+    source: &dyn Source,
+    threads: usize,
+    progress: &Progress,
+    cancel: &AtomicBool,
+) -> Result<Outcome, Error> {
     let gdir = game_dir(dir, game)?;
     std::fs::create_dir_all(&gdir).map_err(Error::io(&gdir))?;
     let lock_path = gdir.join(".lock");
     let lock = File::create(&lock_path).map_err(Error::io(&lock_path))?;
-    lock.lock().map_err(Error::io(&lock_path))?;
+    lock_or_cancel(&lock, &lock_path, cancel)?;
 
+    check(cancel)?;
     let target = source.index(game)?.latest;
     let current = installed(dir, game)?;
     if current.as_ref().is_some_and(|c| c.id == target) {
@@ -141,13 +164,14 @@ pub fn install(
         return Ok(Outcome::UpToDate(target));
     }
     let manifest = local_or_fetch(&gdir, &target, source)?;
+    check(cancel)?;
     source.want(&target);
     let root = gdir.join(target.to_string());
     let state_path = side(&gdir, &target, "state");
     let resuming = root.is_dir();
     prepare(&root, &manifest)?;
 
-    let job = Job::new(&root, &manifest, &state_path, resuming);
+    let job = Job::new(&root, &manifest, &state_path, resuming, cancel);
     let total: u64 = job.chunks.iter().map(|c| u64::from(c.size)).sum();
     progress.total.store(total, Ordering::Relaxed);
     progress.resumed.store(job.done_bytes(), Ordering::Relaxed);
@@ -195,6 +219,28 @@ pub fn uninstall(dir: &Path, game: &str) -> Result<bool, Error> {
     }
     std::fs::remove_dir_all(&gdir).map_err(Error::io(&gdir))?;
     Ok(true)
+}
+
+fn check(cancel: &AtomicBool) -> Result<(), Error> {
+    if cancel.load(Ordering::Relaxed) {
+        Err(Error::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+/// Waits for the game's lock (another install of it may hold it), unless cancelled.
+fn lock_or_cancel(file: &File, path: &Path, cancel: &AtomicBool) -> Result<(), Error> {
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {
+                check(cancel)?;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(TryLockError::Error(e)) => return Err(Error::io(path)(e)),
+        }
+    }
 }
 
 fn ignore_missing(e: std::io::Error) -> Result<(), Error> {
@@ -268,10 +314,17 @@ struct Job<'a> {
     dirty: Mutex<HashSet<usize>>,
     flushed: Mutex<Instant>,
     state_path: &'a Path,
+    cancel: &'a AtomicBool,
 }
 
 impl<'a> Job<'a> {
-    fn new(root: &'a Path, manifest: &Manifest, state_path: &'a Path, resuming: bool) -> Self {
+    fn new(
+        root: &'a Path,
+        manifest: &Manifest,
+        state_path: &'a Path,
+        resuming: bool,
+        cancel: &'a AtomicBool,
+    ) -> Self {
         let mut index: HashMap<Id, usize> = HashMap::new();
         let mut chunks = Vec::new();
         let mut places: Vec<Vec<(usize, u64)>> = Vec::new();
@@ -305,6 +358,7 @@ impl<'a> Job<'a> {
             dirty: Mutex::new(HashSet::new()),
             flushed: Mutex::new(Instant::now()),
             state_path,
+            cancel,
         }
     }
 
@@ -373,6 +427,11 @@ impl<'a> Job<'a> {
             }
         }
         for i in self.todo() {
+            if self.cancel.load(Ordering::Relaxed) {
+                // Keep what was copied for the next attempt.
+                self.flush()?;
+                return Err(Error::Cancelled);
+            }
             let chunk = self.chunks[i];
             let Some((path, offset)) = at.get(&chunk.id) else {
                 continue;
@@ -399,6 +458,11 @@ impl<'a> Job<'a> {
             for _ in 0..threads.max(1) {
                 s.spawn(|| {
                     while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        if self.cancel.load(Ordering::Relaxed) {
+                            lock(&failure).get_or_insert(Error::Cancelled);
+                            next.store(usize::MAX / 2, Ordering::Relaxed);
+                            return;
+                        }
                         let chunk = self.chunks[i];
                         let done = source.chunk(&chunk).and_then(|raw| self.write(i, &raw));
                         if let Err(e) = done {

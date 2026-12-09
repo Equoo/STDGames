@@ -1,0 +1,16 @@
+app_id = "1966720"
+target = { kind = "windows" }
+root = "${storage.shared}/games/lethalcompany"
+executable = "Lethal Company.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[modes.onlinefix]
+enabled = true
+
+[metadata]
+name = "Lethal Company"
+short_description = "Scavenge abandoned moons to meet the quota."
+tags = ["Co-op", "Horror"]

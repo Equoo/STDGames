@@ -1,28 +1,19 @@
 //! Loads a game config and resolves its `Plan`.
 
-use std::path::PathBuf;
-
 use anyhow::Context as _;
 use stdg_core::{GameId, ModeId, PartialGameConfig, Plan};
 use stdg_plan::{RunnerDefaults, build_plan};
 use stdg_registry::Registry;
 
 use crate::defaults::{load_global_defaults, load_runner_defaults};
+use crate::library::{CONFIG_DIRS, find_config};
 use crate::registry::build_registry;
 
-/// Where game and client configs are looked up, in order.
-pub(crate) const CONFIG_DIRS: [&str; 4] =
-    ["games", "clients", "examples/games", "examples/clients"];
-
-pub(crate) fn find_game_config(game_id: &GameId) -> Option<PathBuf> {
-    CONFIG_DIRS
-        .iter()
-        .map(|dir| PathBuf::from(dir).join(format!("{}.toml", game_id.0)))
-        .find(|p| p.is_file())
-}
-
+/// Finds the config of `game_id` (a game or a client) in [`CONFIG_DIRS`],
+/// and resolves its plan in `mode_id` with the defaults and the registry.
+///
 /// `profile` overrides the game's `[saves] profile` and current profile.
-pub(crate) fn load_plan(
+pub fn load_plan(
     game_id_str: &str,
     mode_id_str: &str,
     profile: Option<String>,
@@ -30,7 +21,7 @@ pub(crate) fn load_plan(
     let game_id = GameId(game_id_str.to_string());
     let mode_id = ModeId(mode_id_str.to_string());
 
-    let config_path = find_game_config(&game_id).with_context(|| {
+    let config_path = find_config(&game_id).with_context(|| {
         format!(
             "no config file found for `{game_id}` (looked in {})",
             CONFIG_DIRS.map(|d| format!("./{d}")).join(", ")

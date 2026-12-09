@@ -1,0 +1,13 @@
+app_id = "427520"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/factorio"
+executable = "bin/x64/factorio"
+args = []
+
+[modes.default]
+enabled = true
+
+[metadata]
+name = "Factorio"
+short_description = "Build and grow an ever-larger factory."
+tags = ["Automation", "Strategy"]

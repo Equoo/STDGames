@@ -1,4 +1,6 @@
 //! Loads `defaults/global.toml` and `defaults/runners/<runner>.toml`.
+//!
+//! Both are relative to the working directory, like the game configs.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,7 +11,9 @@ use stdg_core::TargetKind;
 use stdg_plan::{GlobalDefaults, RunnerDefaults};
 use stdg_settings::HostFacts;
 
-pub(crate) fn load_global_defaults() -> anyhow::Result<GlobalDefaults> {
+/// `defaults/global.toml` (the defaults when missing), with the `[[host_env]]`
+/// entries matching this machine applied.
+pub fn load_global_defaults() -> anyhow::Result<GlobalDefaults> {
     let mut global: GlobalDefaults = load_toml_or_default(Path::new("defaults/global.toml"))?;
     if !global.host_env.is_empty() {
         apply_host_env(&mut global, &HostFacts::detect())?;
@@ -30,8 +34,8 @@ fn apply_host_env(global: &mut GlobalDefaults, facts: &HostFacts) -> anyhow::Res
     Ok(())
 }
 
-/// Defaults file for the runner that handles `target`.
-pub(crate) fn load_runner_defaults(target: &TargetKind) -> anyhow::Result<RunnerDefaults> {
+/// Defaults file for the runner that handles `target` (the defaults when missing).
+pub fn load_runner_defaults(target: &TargetKind) -> anyhow::Result<RunnerDefaults> {
     load_toml_or_default(&runner_defaults_path(target))
 }
 

@@ -1,0 +1,16 @@
+app_id = "1604030"
+target = { kind = "windows" }
+root = "${storage.shared}/games/vrising"
+executable = "VRising.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[modes.onlinefix]
+enabled = true
+
+[metadata]
+name = "V Rising"
+short_description = "Rise as a vampire and build your castle."
+tags = ["Survival", "Co-op"]

@@ -1,0 +1,275 @@
+//! Finding and reading game configs.
+//!
+//! Config dirs are relative to the working directory, as the CLI always was.
+
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use stdg_core::{GameId, ModeId, PartialGameConfig};
+
+use crate::metadata::{Metadata, RawMetadata, SteamAppId};
+
+/// Where game and client configs are looked up, in order. `examples/library`
+/// (the launcher's demo library) comes last, so an id it shares with another
+/// dir (`repo`, `mariokart8deluxe`, `supermariobros3`) keeps that dir's config.
+pub const CONFIG_DIRS: [&str; 5] = [
+    "games",
+    "clients",
+    "examples/games",
+    "examples/clients",
+    "examples/library",
+];
+
+/// The config dirs that hold games rather than clients, in lookup order.
+pub const GAME_DIRS: [&str; 3] = ["games", "examples/games", "examples/library"];
+
+/// [`GAME_DIRS`] as paths.
+pub fn default_game_dirs() -> Vec<PathBuf> {
+    GAME_DIRS.iter().map(PathBuf::from).collect()
+}
+
+/// The first `<dir>/<id>.toml` that exists in [`CONFIG_DIRS`].
+pub fn find_config(game_id: &GameId) -> Option<PathBuf> {
+    CONFIG_DIRS
+        .iter()
+        .map(|dir| PathBuf::from(dir).join(format!("{}.toml", game_id.0)))
+        .find(|p| p.is_file())
+}
+
+/// A config that could not be read.
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    /// The file or dir could not be read.
+    #[error("reading {}", path.display())]
+    Read {
+        /// The file or dir.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The file is not a valid game config.
+    #[error("parsing {}", path.display())]
+    Parse {
+        /// The file.
+        path: PathBuf,
+        /// Why.
+        #[source]
+        source: toml::de::Error,
+    },
+}
+
+/// One game of the library.
+#[derive(Debug, Clone)]
+pub struct GameEntry {
+    /// The config's file name without `.toml`.
+    pub id: GameId,
+    /// Where the config was read from.
+    pub config_path: PathBuf,
+    /// The config as written.
+    pub config: PartialGameConfig,
+    /// Display data.
+    pub metadata: Metadata,
+}
+
+impl GameEntry {
+    /// Reads the game config at `path`.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read or parsed.
+    pub fn load(path: &Path) -> Result<Self, LibraryError> {
+        let id = GameId(
+            path.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        );
+        let raw = std::fs::read_to_string(path).map_err(|source| LibraryError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        let parse_error = |source| LibraryError::Parse {
+            path: path.to_owned(),
+            source,
+        };
+        let config: PartialGameConfig = toml::from_str(&raw).map_err(parse_error)?;
+        let section: MetadataSection = toml::from_str(&raw).map_err(parse_error)?;
+
+        let app_id = config.app_id.as_deref().and_then(SteamAppId::parse);
+        let config_dir = path.parent().unwrap_or(Path::new("."));
+        let metadata = Metadata::resolve(&id, section.metadata, app_id, config_dir);
+
+        Ok(Self {
+            id,
+            config_path: path.to_owned(),
+            config,
+            metadata,
+        })
+    }
+
+    /// Modes that can be launched, in config order (alphabetical).
+    pub fn enabled_modes(&self) -> Vec<ModeId> {
+        self.config
+            .modes
+            .iter()
+            .flatten()
+            .filter(|(_, mode)| mode.enabled != Some(false))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Whether this config is a client (Steam, an emulator...) rather than a game.
+    pub fn is_client(&self) -> bool {
+        self.config.client.is_some()
+    }
+}
+
+/// Only the `[metadata]` table; the rest is the runtime's.
+#[derive(Debug, Default, Deserialize)]
+struct MetadataSection {
+    #[serde(default)]
+    metadata: RawMetadata,
+}
+
+/// The result of [`scan`]: every game read, and every config that failed.
+#[derive(Debug, Default)]
+pub struct Scan {
+    /// Games sorted by display name.
+    pub games: Vec<GameEntry>,
+    /// Configs skipped because they could not be read.
+    pub errors: Vec<LibraryError>,
+}
+
+/// Reads every `*.toml` game config in `dirs`. Missing dirs are skipped, an
+/// id found twice keeps its first dir's config (as [`find_config`] does),
+/// and clients are left out.
+pub fn scan(dirs: &[PathBuf]) -> Scan {
+    let mut scan = Scan::default();
+    let mut seen = BTreeSet::new();
+
+    for dir in dirs.iter().filter(|d| d.is_dir()) {
+        let paths = match config_files(dir) {
+            Ok(paths) => paths,
+            Err(source) => {
+                scan.errors.push(LibraryError::Read {
+                    path: dir.clone(),
+                    source,
+                });
+                continue;
+            }
+        };
+        for path in paths {
+            match GameEntry::load(&path) {
+                Ok(game) if game.is_client() => {}
+                Ok(game) => {
+                    if seen.insert(game.id.clone()) {
+                        scan.games.push(game);
+                    }
+                }
+                Err(error) => scan.errors.push(error),
+            }
+        }
+    }
+
+    scan.games
+        .sort_by_cached_key(|g| g.metadata.name.to_lowercase());
+    scan
+}
+
+fn config_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_file() && path.extension().is_some_and(|e| e == "toml") {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    fn write(dir: &Path, name: &str, content: &str) {
+        fs::write(dir.join(name), content).unwrap();
+    }
+
+    #[test]
+    fn scans_games_sorted_by_name_and_skips_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "zeta.toml",
+            "target = { kind = \"windows\" }\n[metadata]\nname = \"Alpha\"\n",
+        );
+        write(
+            dir.path(),
+            "beta.toml",
+            "target = { kind = \"native-linux\" }\n",
+        );
+        write(dir.path(), "steam.toml", "[client]\n");
+        write(dir.path(), "notes.txt", "not a config");
+
+        let scan = scan(&[dir.path().to_owned()]);
+        assert!(scan.errors.is_empty(), "{:?}", scan.errors);
+        let names: Vec<_> = scan
+            .games
+            .iter()
+            .map(|g| g.metadata.name.as_str())
+            .collect();
+        assert_eq!(names, ["Alpha", "Beta"]);
+    }
+
+    #[test]
+    fn first_dir_wins_for_a_duplicated_id() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        write(first.path(), "repo.toml", "[metadata]\nname = \"Mine\"\n");
+        write(
+            second.path(),
+            "repo.toml",
+            "[metadata]\nname = \"Example\"\n",
+        );
+
+        let scan = scan(&[first.path().to_owned(), second.path().to_owned()]);
+        assert_eq!(scan.games.len(), 1);
+        assert_eq!(scan.games[0].metadata.name, "Mine");
+    }
+
+    #[test]
+    fn broken_configs_are_reported_without_hiding_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "ok.toml", "");
+        write(dir.path(), "broken.toml", "target = [");
+        write(dir.path(), "typo.toml", "[metadata]\nnmae = \"x\"\n");
+
+        let scan = scan(&[dir.path().to_owned(), PathBuf::from("/does/not/exist")]);
+        assert_eq!(scan.games.len(), 1);
+        assert_eq!(scan.errors.len(), 2);
+        assert!(
+            scan.errors
+                .iter()
+                .all(|e| matches!(e, LibraryError::Parse { .. }))
+        );
+    }
+
+    #[test]
+    fn disabled_modes_are_not_launchable() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "g.toml",
+            "[modes.steam]\nenabled = true\n[modes.off]\nenabled = false\n[modes.implicit]\n",
+        );
+        let game = GameEntry::load(&dir.path().join("g.toml")).unwrap();
+        let modes: Vec<_> = game.enabled_modes().into_iter().map(|m| m.0).collect();
+        assert_eq!(modes, ["implicit", "steam"]);
+    }
+}

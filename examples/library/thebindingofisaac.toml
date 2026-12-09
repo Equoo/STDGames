@@ -1,0 +1,13 @@
+app_id = "113200"
+target = { kind = "windows" }
+root = "${storage.shared}/games/thebindingofisaac"
+executable = "isaac-ng.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "The Binding of Isaac: Rebirth"
+short_description = "Descend into the basement, one run at a time."
+tags = ["Roguelike", "Action"]

@@ -1,0 +1,13 @@
+app_id = "881100"
+target = { kind = "windows" }
+root = "${storage.shared}/games/noita"
+executable = "noita.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Noita"
+short_description = "Every pixel is simulated, and everything burns."
+tags = ["Roguelike", "Action"]

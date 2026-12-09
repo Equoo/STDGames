@@ -1,22 +1,19 @@
 //! `stdgames install|update|uninstall|download`: games from the game server.
 
 use std::io::IsTerminal as _;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use clap::Subcommand;
-use stdg_core::{GameId, PartialGameConfig};
-use stdg_download::lan::{Lan, LanConfig, LanSource, Shares};
-use stdg_download::{InUse, Outcome, Progress, Remote, Source, installed};
-use stdg_plan::expand_global;
-
-use crate::defaults::load_global_defaults;
-use crate::loading::find_game_config;
-use crate::storage::human;
-
-const THREADS: usize = 8;
+use stdg_download::lan::{Lan, Shares};
+use stdg_download::{InUse, Remote};
+use stdg_launcher::downloads::{
+    self, Downloads, InstallEvent, InstallOutcome, InstallProgress, InstallReport, LocalState,
+};
+use stdg_launcher::storage::human;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 pub(crate) enum DownloadCommand {
@@ -30,187 +27,137 @@ pub(crate) enum DownloadCommand {
     Serve,
 }
 
-struct Settings {
-    server: Option<String>,
-    token_file: PathBuf,
-    dir: PathBuf,
-    lan: Option<LanConfig>,
+/// Shows installs on stderr: a progress line, then what was fetched.
+struct Printer {
+    tty: bool,
+    /// Also say when a game is up to date.
+    up_to_date: bool,
+    /// The last progress line, while an install runs.
+    shown: Mutex<Option<Instant>>,
 }
 
-fn settings() -> anyhow::Result<Settings> {
-    let global = load_global_defaults()?;
-    let d = &global.download;
-    let expand = |what: &str, value: &str| {
-        expand_global(value, &global)
-            .map_err(|e| anyhow::anyhow!("defaults/global.toml [download] {what}: {e}"))
-    };
-    Ok(Settings {
-        server: d.server.as_deref().map(|s| expand("server", s)).transpose()?,
-        token_file: PathBuf::from(expand("token_file", &d.token_file)?),
-        dir: PathBuf::from(expand("dir", &d.dir)?),
-        lan: d.lan.enabled.then(|| LanConfig {
-            port: d.lan.port,
-            peers: d.lan.peers.clone(),
-        }),
-    })
-}
+impl Printer {
+    fn new(up_to_date: bool) -> Self {
+        Self {
+            tty: std::io::stderr().is_terminal(),
+            up_to_date,
+            shown: Mutex::new(None),
+        }
+    }
 
-fn remote(s: &Settings) -> anyhow::Result<Remote> {
-    let server = s
-        .server
-        .as_deref()
-        .context("no game server: set `server` in [download] of defaults/global.toml")?;
-    let token = std::fs::read_to_string(&s.token_file).with_context(|| {
-        format!(
-            "no download token in {}; run `stdgames download token`",
-            s.token_file.display()
-        )
-    })?;
-    Ok(Remote::new(server, &token))
-}
-
-/// The game server id of the game config `game_id`, if it has `install`.
-fn install_id(game_id: &str) -> anyhow::Result<Option<String>> {
-    let Some(path) = find_game_config(&GameId(game_id.to_string())) else {
-        bail!("no config file found for `{game_id}`");
-    };
-    let raw = std::fs::read_to_string(&path).with_context(|| path.display().to_string())?;
-    let game: PartialGameConfig =
-        toml::from_str(&raw).with_context(|| format!("parsing {}", path.display()))?;
-    Ok(game.install.map(|i| i.game))
-}
-
-fn require_install_id(game_id: &str) -> anyhow::Result<String> {
-    install_id(game_id)?
-        .with_context(|| format!("`{game_id}` has no `install = {{ game = \"...\" }}`"))
-}
-
-/// Installs or updates `game`, showing progress on stderr.
-#[expect(clippy::print_stderr, reason = "progress")]
-fn install(s: &Settings, remote: &Remote, game: &str) -> anyhow::Result<Outcome> {
-    let progress = Progress::default();
-    let stop = AtomicBool::new(false);
-    let started = Instant::now();
-    let tty = std::io::stderr().is_terminal();
-    let result = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            let mut last = Instant::now();
-            while !stop.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(250));
-                let every = if tty { 1 } else { 10 };
-                if last.elapsed() < Duration::from_secs(every) {
-                    continue;
+    #[expect(clippy::print_stdout, clippy::print_stderr, reason = "progress")]
+    fn event(&self, event: InstallEvent) {
+        match event {
+            InstallEvent::Started { .. } => {
+                *self.shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+            }
+            InstallEvent::LanUnavailable(e) => tracing::warn!("LAN sharing off: {e}"),
+            InstallEvent::Progress(p) => {
+                let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+                let every = if self.tty { 1 } else { 10 };
+                if shown.is_some_and(|last| last.elapsed() < Duration::from_secs(every)) {
+                    return;
                 }
-                last = Instant::now();
-                let line = progress_line(game, &progress, started);
-                if tty {
+                *shown = Some(Instant::now());
+                let line = progress_line(&p);
+                if self.tty {
                     eprint!("\r\x1b[2K{line}");
                 } else {
                     eprintln!("{line}");
                 }
             }
-        });
-        let result = fetch(s, remote, game, &progress);
-        stop.store(true, Ordering::Relaxed);
+            InstallEvent::Finished(report) => {
+                self.end();
+                match &report.outcome {
+                    InstallOutcome::Installed { version } => eprintln!(
+                        "{}: {version} installed in {}s ({} from the game server, {} from the LAN, {} reused)",
+                        report.game,
+                        report.elapsed.as_secs(),
+                        human(report.from_server()),
+                        human(report.from_lan),
+                        human(report.reused)
+                    ),
+                    InstallOutcome::UpToDate if self.up_to_date => {
+                        println!("{}: up to date", report.game);
+                    }
+                    InstallOutcome::UpToDate => {}
+                }
+            }
+        }
+    }
+
+    /// After an install: clears its progress line.
+    #[expect(clippy::print_stderr, reason = "progress")]
+    fn end(&self) {
+        let running = self
+            .shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .is_some();
+        if running && self.tty {
+            eprint!("\r\x1b[2K");
+        }
+    }
+
+    /// Ends what `result` left running.
+    fn finish<T>(&self, result: anyhow::Result<T>) -> anyhow::Result<T> {
+        self.end();
         result
-    });
-    if tty {
-        eprint!("\r\x1b[2K");
     }
-    let (outcome, from_lan) = result.with_context(|| format!("installing {game}"))?;
-    if let Outcome::Installed { version, .. } = &outcome {
-        let downloaded = progress.downloaded.load(Ordering::Relaxed);
-        eprintln!(
-            "{game}: {version} installed in {}s ({} from the game server, {} from the LAN, {} reused)",
-            started.elapsed().as_secs(),
-            human(downloaded.saturating_sub(from_lan)),
-            human(from_lan),
-            human(progress.copied.load(Ordering::Relaxed) + progress.resumed.load(Ordering::Relaxed))
-        );
-    }
-    Ok(outcome)
 }
 
-/// Installs through LAN peers when `[download.lan]` allows; returns the bytes they gave.
-fn fetch(
-    s: &Settings,
-    remote: &Remote,
-    game: &str,
-    progress: &Progress,
-) -> Result<(Outcome, u64), stdg_download::Error> {
-    let lan = s.lan.as_ref().and_then(|config| {
-        Lan::start(config, Shares::default(), false)
-            .inspect_err(|e| tracing::warn!("LAN sharing off: {e}"))
-            .ok()
-    });
-    let Some(lan) = lan else {
-        return stdg_download::install(&s.dir, game, remote, THREADS, progress).map(|o| (o, 0));
-    };
-    let source = LanSource::new(&lan, remote);
-    let outcome = stdg_download::install(&s.dir, game, &source as &dyn Source, THREADS, progress)?;
-    Ok((outcome, source.from_lan.load(Ordering::Relaxed)))
-}
-
-fn progress_line(game: &str, p: &Progress, started: Instant) -> String {
-    let secs = started.elapsed().as_secs().max(1);
-    let rate = p.downloaded.load(Ordering::Relaxed) / secs;
+fn progress_line(p: &InstallProgress) -> String {
     format!(
-        "{game}: {} / {} ({}/s)",
-        human(p.done()),
-        human(p.total.load(Ordering::Relaxed)),
-        human(rate)
+        "{}: {} / {} ({}/s)",
+        p.game,
+        human(p.done),
+        human(p.total),
+        human(p.rate())
     )
+}
+
+/// Installs or updates `game`, showing progress on stderr.
+fn install(d: &Downloads, remote: &Remote, game: &str) -> anyhow::Result<InstallReport> {
+    let printer = Printer::new(false);
+    printer.finish(d.install(remote, game, |e| printer.event(e), &AtomicBool::new(false)))
 }
 
 /// Before a launch: installs or updates the game, then keeps its version in use.
 pub(crate) fn ensure_for_launch(game_id: &str) -> anyhow::Result<Option<InUse>> {
-    let Some(game) = install_id(game_id)? else {
+    let Some(game) = downloads::install_id(game_id)? else {
         return Ok(None);
     };
-    let s = settings()?;
-    let updated = remote(&s).and_then(|r| install(&s, &r, &game));
+    let d = Downloads::load()?;
+    let updated = d.remote().and_then(|r| install(&d, &r, &game));
     if let Err(e) = updated {
-        if installed(&s.dir, &game)?.is_none() {
+        if d.installed(&game)?.is_none() {
             return Err(e);
         }
         tracing::warn!("{e:#}; launching the installed version");
     }
-    let (_, in_use) = InUse::hold(&s.dir, &game)?.context("not installed")?;
+    let (_, in_use) = InUse::hold(&d.dir, &game)?.context("not installed")?;
     Ok(Some(in_use))
 }
 
-#[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn install_command(game_id: &str) -> anyhow::Result<()> {
-    let game = require_install_id(game_id)?;
-    let s = settings()?;
-    if let Outcome::UpToDate(_) = install(&s, &remote(&s)?, &game)? {
-        println!("{game}: up to date");
-    }
-    Ok(())
+    let printer = Printer::new(true);
+    let installed = downloads::install(game_id, |e| printer.event(e), &AtomicBool::new(false));
+    printer.finish(installed).map(drop)
 }
 
 /// Updates `game_id`, or every installed game.
-#[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn update_command(game_id: Option<&str>) -> anyhow::Result<()> {
-    let s = settings()?;
-    let games = match game_id {
-        Some(id) => vec![require_install_id(id)?],
-        None => installed_games(&s)?,
-    };
-    let remote = remote(&s)?;
-    for game in games {
-        if let Outcome::UpToDate(_) = install(&s, &remote, &game)? {
-            println!("{game}: up to date");
-        }
-    }
-    Ok(())
+    let printer = Printer::new(true);
+    let updated = downloads::update(game_id, |e| printer.event(e), &AtomicBool::new(false));
+    printer.finish(updated).map(drop)
 }
 
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn uninstall_command(game_id: &str) -> anyhow::Result<()> {
-    let game = require_install_id(game_id)?;
-    let s = settings()?;
-    if stdg_download::uninstall(&s.dir, &game)? {
+    let uninstalled = downloads::uninstall(game_id)?;
+    let game = &uninstalled.game;
+    if uninstalled.removed {
         println!("{game}: removed");
     } else {
         println!("{game}: not installed");
@@ -218,51 +165,35 @@ pub(crate) fn uninstall_command(game_id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn installed_games(s: &Settings) -> anyhow::Result<Vec<String>> {
-    let mut games = Vec::new();
-    let entries = match std::fs::read_dir(&s.dir) {
-        Ok(e) => e,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(games),
-        Err(e) => return Err(e).context(s.dir.display().to_string()),
-    };
-    for entry in entries {
-        let entry = entry?;
-        if entry.path().join("current").is_symlink()
-            && let Some(name) = entry.file_name().to_str()
-        {
-            games.push(name.to_string());
-        }
-    }
-    games.sort();
-    Ok(games)
-}
-
 #[expect(clippy::print_stdout, reason = "user-facing CLI output")]
 pub(crate) fn run(command: DownloadCommand) -> anyhow::Result<()> {
-    let s = settings()?;
+    let d = Downloads::load()?;
     match command {
         DownloadCommand::Token => {
-            let token = rpassword::prompt_password("Download token: ")?;
-            if token.trim().is_empty() {
-                bail!("empty token");
-            }
-            save_private(&s.token_file, token.trim())?;
-            println!("token kept in {}", s.token_file.display());
+            let token = Zeroizing::new(rpassword::prompt_password("Download token: ")?);
+            let path = d.set_token(&token)?;
+            println!("token kept in {}", path.display());
         }
         DownloadCommand::List => {
-            for (game, version, size) in remote(&s)?.games()? {
-                let here = match installed(&s.dir, &game)? {
-                    Some(i) if i.manifest.version == version => "installed",
-                    Some(_) => "update available",
-                    None => "",
+            for game in d.server_games(&d.remote()?)? {
+                let game = game?;
+                let here = match game.local {
+                    LocalState::Installed => "installed",
+                    LocalState::UpdateAvailable => "update available",
+                    LocalState::Absent => "",
                 };
-                println!("{game:<24} {version:<20} {:>10}  {here}", human(size));
+                println!(
+                    "{:<24} {:<20} {:>10}  {here}",
+                    game.game,
+                    game.version,
+                    human(game.size)
+                );
             }
         }
         DownloadCommand::Serve => {
-            let config = s.lan.clone().context("[download.lan] enabled = false")?;
+            let config = d.lan.clone().context("[download.lan] enabled = false")?;
             let shares = Shares::default();
-            shares.sync_installed(&s.dir)?;
+            shares.sync_installed(&d.dir)?;
             let lan = Lan::start(&config, shares.clone(), true)?;
             println!(
                 "sharing {} installed versions on port {} (Ctrl-C to stop)",
@@ -271,43 +202,23 @@ pub(crate) fn run(command: DownloadCommand) -> anyhow::Result<()> {
             );
             loop {
                 std::thread::sleep(Duration::from_secs(30));
-                if let Err(e) = shares.sync_installed(&s.dir) {
+                if let Err(e) = shares.sync_installed(&d.dir) {
                     tracing::warn!("{e}");
                 }
             }
         }
         DownloadCommand::Status => {
-            for game in installed_games(&s)? {
-                if let Some(i) = installed(&s.dir, &game)? {
-                    println!(
-                        "{game:<24} {:<20} {:>10}  {}",
-                        i.manifest.version,
-                        human(i.manifest.size()),
-                        i.dir.display()
-                    );
-                }
+            for game in d.status()? {
+                let i = game?;
+                println!(
+                    "{:<24} {:<20} {:>10}  {}",
+                    i.game,
+                    i.version,
+                    human(i.size),
+                    i.dir.display()
+                );
             }
         }
     }
-    Ok(())
-}
-
-fn save_private(path: &std::path::Path, text: &str) -> anyhow::Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-    if let Some(dir) = path.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-        .with_context(|| path.display().to_string())?;
-    f.write_all(text.as_bytes())?;
     Ok(())
 }

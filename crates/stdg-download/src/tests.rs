@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use stdg_depot::{ChunkRef, Id};
 
@@ -138,6 +138,102 @@ fn an_interrupted_install_resumes() {
     install(&dir, "demo", &server, 1, &progress).expect("resume");
     assert_eq!(server.fetched.load(Ordering::SeqCst), needed, "nothing fetched twice");
     assert!(progress.resumed.load(Ordering::Relaxed) > 0);
+    same(&src, &dir.join("demo/current"));
+}
+
+/// Sets `cancel` once `after` chunks were fetched, or when the version is chosen.
+struct Canceller<'a> {
+    server: &'a Mem,
+    cancel: &'a AtomicBool,
+    after: Option<usize>,
+    seen: AtomicUsize,
+}
+
+impl Source for Canceller<'_> {
+    fn index(&self, game: &str) -> Result<GameIndex, Error> {
+        self.server.index(game)
+    }
+    fn manifest(&self, id: &Id) -> Result<Vec<u8>, Error> {
+        self.server.manifest(id)
+    }
+    fn chunk(&self, chunk: &ChunkRef) -> Result<Vec<u8>, Error> {
+        let n = self.seen.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.after.is_some_and(|after| n >= after) {
+            self.cancel.store(true, Ordering::SeqCst);
+        }
+        self.server.chunk(chunk)
+    }
+    fn want(&self, _: &Id) {
+        if self.after.is_none() {
+            self.cancel.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+#[test]
+fn a_cancelled_install_resumes() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (src, dir) = (tmp.path().join("src"), tmp.path().join("games"));
+    game(&src, "v1");
+    let server = Mem::default();
+    server.publish(&src, "1");
+    let needed = server.chunks.lock().expect("lock").len();
+    let cancel = AtomicBool::new(false);
+    let canceller = Canceller {
+        server: &server,
+        cancel: &cancel,
+        after: Some(2),
+        seen: AtomicUsize::new(0),
+    };
+    let out = install_cancellable(&dir, "demo", &canceller, 1, &Progress::default(), &cancel);
+    assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
+    assert!(installed(&dir, "demo").expect("read").is_none());
+    assert_eq!(server.fetched.load(Ordering::SeqCst), 2, "stopped at once");
+
+    let progress = Progress::default();
+    install(&dir, "demo", &server, 1, &progress).expect("resume");
+    assert_eq!(
+        server.fetched.load(Ordering::SeqCst),
+        needed,
+        "nothing fetched twice"
+    );
+    let resumed = progress.resumed.load(Ordering::Relaxed);
+    assert!(
+        resumed > 0 && resumed < progress.total.load(Ordering::Relaxed),
+        "the two chunks written"
+    );
+    same(&src, &dir.join("demo/current"));
+}
+
+#[test]
+fn a_cancelled_update_keeps_the_installed_version() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (src, dir) = (tmp.path().join("src"), tmp.path().join("games"));
+    game(&src, "v1");
+    let server = Mem::default();
+    let v1 = server.publish(&src, "1");
+    install(&dir, "demo", &server, 2, &Progress::default()).expect("install");
+    game(&src, "v2");
+    let v2 = server.publish(&src, "2");
+
+    // Cancelled while copying the unchanged chunks from v1.
+    let cancel = AtomicBool::new(false);
+    let canceller = Canceller {
+        server: &server,
+        cancel: &cancel,
+        after: None,
+        seen: AtomicUsize::new(0),
+    };
+    let out = install_cancellable(&dir, "demo", &canceller, 2, &Progress::default(), &cancel);
+    assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
+    assert_eq!(installed(&dir, "demo").expect("read").expect("some").id, v1);
+
+    // Already cancelled: nothing is asked of the server.
+    let out = install_cancellable(&dir, "demo", &canceller, 2, &Progress::default(), &cancel);
+    assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
+
+    install(&dir, "demo", &server, 2, &Progress::default()).expect("resume");
+    assert_eq!(installed(&dir, "demo").expect("read").expect("some").id, v2);
     same(&src, &dir.join("demo/current"));
 }
 

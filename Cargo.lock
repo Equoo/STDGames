@@ -740,24 +740,15 @@ dependencies = [
  "stdg-core",
  "stdg-download",
  "stdg-exec",
- "stdg-layers-compat",
- "stdg-layers-runtime",
- "stdg-layers-sandbox",
- "stdg-layers-steamapi",
- "stdg-layers-supervision",
- "stdg-plan",
- "stdg-registry",
+ "stdg-launcher",
  "stdg-runners-emulator",
- "stdg-runners-native",
- "stdg-runners-windows",
  "stdg-saves",
  "stdg-settings",
- "stdg-steamcloud",
- "tempfile",
  "toml",
  "toml_edit",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -808,6 +799,35 @@ dependencies = [
  "stdg-registry",
  "tempfile",
  "thiserror",
+ "tracing",
+]
+
+[[package]]
+name = "stdg-launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "stdg-core",
+ "stdg-depot",
+ "stdg-download",
+ "stdg-exec",
+ "stdg-layers-compat",
+ "stdg-layers-runtime",
+ "stdg-layers-sandbox",
+ "stdg-layers-steamapi",
+ "stdg-layers-supervision",
+ "stdg-plan",
+ "stdg-registry",
+ "stdg-runners-emulator",
+ "stdg-runners-native",
+ "stdg-runners-windows",
+ "stdg-saves",
+ "stdg-settings",
+ "stdg-steamcloud",
+ "tempfile",
+ "thiserror",
+ "toml",
  "tracing",
 ]
 

@@ -1,0 +1,16 @@
+target = { kind = "rom", value = "gba" }
+root = "${storage.shared}/roms/gba"
+executable = "SuperMarioBros3.gba"
+args = []
+
+[modes.default]
+enabled = true
+
+[modes.fullscreen]
+enabled = true
+args = ["-f"]
+
+[metadata]
+name = "Super Mario Bros. 3"
+short_description = "Classic platforming, on the Game Boy Advance."
+tags = ["Platformer", "Retro"]

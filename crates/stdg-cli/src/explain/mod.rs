@@ -9,8 +9,8 @@ use stdg_core::{
     BindMode, Binding, CommandSpec, LaunchCtx, LayerCatalog, Plan, RunKind, RunnerCatalog,
     SessionId, SessionInfo,
 };
+use stdg_launcher::plan::load_plan;
 
-use crate::loading::load_plan;
 use crate::settings;
 use crate::style::{ColorChoice, Style, pad};
 use trace::{Trace, groups};

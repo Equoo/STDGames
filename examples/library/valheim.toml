@@ -1,0 +1,16 @@
+app_id = "892970"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/valheim"
+executable = "start-vulkan.sh"
+args = []
+
+[modes.default]
+enabled = true
+
+[modes.onlinefix]
+enabled = true
+
+[metadata]
+name = "Valheim"
+short_description = "Survive and build in a Viking purgatory."
+tags = ["Survival", "Co-op"]

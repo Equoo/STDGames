@@ -1,0 +1,13 @@
+app_id = "730"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/cs2"
+executable = "game/cs2.sh"
+args = []
+
+[modes.steam]
+enabled = true
+
+[metadata]
+name = "Counter-Strike 2"
+short_description = "Tactical five-versus-five shooter."
+tags = ["FPS", "Competitive"]

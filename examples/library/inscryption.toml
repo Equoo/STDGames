@@ -1,0 +1,13 @@
+app_id = "1092790"
+target = { kind = "windows" }
+root = "${storage.shared}/games/inscryption"
+executable = "Inscryption.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Inscryption"
+short_description = "A card game that is not what it seems."
+tags = ["Deckbuilder", "Horror"]

@@ -1,0 +1,16 @@
+app_id = "548430"
+target = { kind = "windows" }
+root = "${storage.shared}/games/deeprockgalactic"
+executable = "FSD.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[modes.onlinefix]
+enabled = true
+
+[metadata]
+name = "Deep Rock Galactic"
+short_description = "Dwarves, caves, guns and lots of bugs."
+tags = ["Co-op", "Shooter"]

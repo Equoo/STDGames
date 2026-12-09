@@ -1,0 +1,13 @@
+app_id = "2868840"
+target = { kind = "windows" }
+root = "${storage.shared}/games/slaythespire2"
+executable = "SlayTheSpire2.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Slay the Spire 2"
+short_description = "Climb the spire again, one card at a time."
+tags = ["Roguelike", "Deckbuilder"]

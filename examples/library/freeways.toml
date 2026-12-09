@@ -1,0 +1,13 @@
+app_id = "780210"
+target = { kind = "windows" }
+root = "${storage.shared}/games/freeways"
+executable = "Freeways.exe"
+args = []
+
+[modes.steamemu]
+enabled = true
+
+[metadata]
+name = "Freeways"
+short_description = "Draw roads, then watch the traffic jams."
+tags = ["Puzzle", "Simulation"]

@@ -1,0 +1,13 @@
+app_id = "2379780"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/balatro"
+executable = "balatro"
+args = []
+
+[modes.default]
+enabled = true
+
+[metadata]
+name = "Balatro"
+short_description = "Poker hands meet roguelike deckbuilding."
+tags = ["Roguelike", "Deckbuilder"]

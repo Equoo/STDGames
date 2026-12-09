@@ -1,0 +1,19 @@
+app_id = "3241660"
+target = { kind = "windows" }
+root = "${storage.shared}/games/repo"
+executable = "REPO.exe"
+args = []
+
+[modes.steam]
+enabled = true
+
+[modes.steamemu]
+enabled = true
+
+[modes.onlinefix]
+enabled = true
+
+[metadata]
+name = "R.E.P.O."
+short_description = "Haul valuables out of haunted places, together."
+tags = ["Co-op", "Horror"]

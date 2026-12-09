@@ -121,6 +121,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stdgames run --shell` opens a shell inside the wrapped environment.
 - `SandboxLevel` type for Conty's `sandbox_level`, parsed at config load.
 - Pinned toolchain, workspace lints, rustfmt/clippy/cargo-deny configs, CI.
+- `stdg-launcher` is the runtime's library API for front ends: storages,
+  clients, downloads, save profiles, the Steam login and Steam Cloud syncs,
+  as functions returning data. Long calls report progress through a callback
+  and take a cancel flag; a cancelled install resumes like an interrupted
+  one (`stdg_download::install_cancellable`). The Steam login is step-wise
+  (`PendingLogin::poll`), with no terminal. `stdgames` is a thin layer over
+  it, its output unchanged; launching stays in `stdgames run`.
 
 ### Changed
 

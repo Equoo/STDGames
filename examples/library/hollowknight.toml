@@ -1,0 +1,13 @@
+app_id = "367520"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/hollowknight"
+executable = "start.sh"
+args = []
+
+[modes.default]
+enabled = true
+
+[metadata]
+name = "Hollow Knight"
+short_description = "Explore a vast ruined kingdom of insects and heroes."
+tags = ["Metroidvania", "Action", "Indie"]
