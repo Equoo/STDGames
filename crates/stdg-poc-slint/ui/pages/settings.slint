@@ -1,0 +1,717 @@
+// The art direction's Settings mockup: appearance, Steam, library, community.
+
+import { Theme, Store, Rt, ClientRow, DownloadRow } from "../theme.slint";
+import { SlashButton, ButtonKind, Panel, Icon, Eyebrow, Code, Slash } from "../widgets.slint";
+
+// A miniature of the launcher in one theme.
+component ThemeCard inherits Rectangle {
+    in property <bool> light;
+    in property <bool> active;
+    in property <string> label;
+    callback clicked();
+    // Shrinks in a narrow column; the miniature follows its width.
+    min-width: 170px;
+    preferred-width: 260px;
+    max-width: 300px;
+    horizontal-stretch: 1;
+    height: 110px + 12px + 19px + 24px;
+    border-radius: 8px;
+    background: Theme.ink.with-alpha(0.04);
+    border-width: 1px;
+    border-color: touch.has-hover && !root.active ? Theme.ink.with-alpha(0.3) : Theme.ink.with-alpha(0.10);
+
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: 110px;
+        border-radius: 4px;
+        clip: true;
+        background: root.light ? #EEF0F7 : #0A1230;
+        Rectangle {
+            x: 0;
+            width: parent.width * 0.26;
+            background: root.light ? #DADFEE : #111A3D;
+        }
+
+        VerticalLayout {
+            x: parent.width * 0.26;
+            width: parent.width * 0.74;
+            padding: 12px;
+            spacing: 8px;
+            alignment: start;
+            Rectangle {
+                width: 40%;
+                height: 8px;
+                background: root.light ? #C9CFE3 : #1C2752;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                for i in 3: Rectangle {
+                    height: 34px;
+                    background: root.light ? #C9CFE3 : #1C2752;
+                }
+            }
+
+            Rectangle {
+                width: 28%;
+                height: 12px;
+                background: Theme.play;
+            }
+        }
+    }
+
+    Text {
+        x: 12px;
+        y: 12px + 110px + 12px;
+        text: root.label;
+        font-size: 14px;
+        font-weight: 600;
+        color: root.active ? Theme.pink-text : Theme.text-soft;
+    }
+
+    // Pink corner brackets on the active theme.
+    if root.active: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 18px;
+            height: 2px;
+            background: Theme.pink;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 2px;
+            height: 18px;
+            background: Theme.pink;
+        }
+
+        Rectangle {
+            x: parent.width - 18px;
+            y: parent.height - 2px;
+            width: 18px;
+            height: 2px;
+            background: Theme.pink;
+        }
+
+        Rectangle {
+            x: parent.width - 2px;
+            y: parent.height - 18px;
+            width: 2px;
+            height: 18px;
+            background: Theme.pink;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component CommunityLink inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+    in property <string> url;
+    height: 68px;
+    Slash {
+        slant: 10px;
+        fill: touch.has-hover ? Theme.ink.with-alpha(0.10) : Theme.ink.with-alpha(0.06);
+        animate fill { duration: 150ms; }
+    }
+
+    HorizontalLayout {
+        x: touch.has-hover ? 2px : 0;
+        animate x { duration: 150ms; }
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 20px;
+            background: Theme.accent-soft;
+            Icon {
+                source: root.icon;
+                size: 18px;
+                colorize: Theme.accent-icon;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+
+            Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: Theme.text-muted;
+            }
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("../assets/icons/external.svg");
+            size: 16px;
+            colorize: Theme.text-mid;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Store.open-url(root.url);
+        }
+    }
+}
+
+component ClientLine inherits HorizontalLayout {
+    in property <ClientRow> client;
+    spacing: 10px;
+    height: 40px;
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 4px;
+        background: root.client.running ? #4ADE80 : Theme.text-disabled;
+    }
+
+    Text {
+        text: root.client.id;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+        width: 90px;
+    }
+
+    Text {
+        text: root.client.state;
+        font-size: 13px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        SlashButton {
+            text: root.client.running ? "Stop" : "Start";
+            has-icon: false;
+            height: 32px;
+            pad-left: 14px;
+            pad-right: 14px;
+            // Started outside stdgames: not ours to stop.
+            enabled: Rt.binary-found && !root.client.outside;
+            clicked => {
+                if root.client.running {
+                    Rt.client-stop(root.client.id);
+                } else {
+                    Rt.client-start(root.client.id);
+                }
+            }
+        }
+    }
+}
+
+component DownloadLine inherits HorizontalLayout {
+    in property <DownloadRow> item;
+    spacing: 12px;
+    height: 30px;
+    Text {
+        text: root.item.game;
+        font-size: 13px;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+        width: 150px;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.item.version;
+        font-family: Theme.mono-font;
+        font-size: 12px;
+        color: Theme.text-mid;
+        vertical-alignment: center;
+        width: 120px;
+        overflow: elide;
+    }
+
+    Text {
+        text: root.item.size;
+        font-size: 12px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        width: 70px;
+    }
+
+    Text {
+        text: root.item.note;
+        font-size: 12px;
+        color: root.item.note == "update available" ? Theme.warn-text : Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+}
+
+component AppearancePanel inherits Panel {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        alignment: start;
+        Eyebrow {
+            text: "APPEARANCE";
+        }
+
+        Text {
+            text: "Theme";
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: start;
+            ThemeCard {
+                label: Theme.light ? "Dark" : "Dark · active";
+                active: !Theme.light;
+                clicked => {
+                    // Rust flips `Theme.light` behind a fade of the old window.
+                    Store.set-theme(false);
+                }
+            }
+
+            ThemeCard {
+                light: true;
+                label: Theme.light ? "Light · active" : "Light";
+                active: Theme.light;
+                clicked => {
+                    Store.set-theme(true);
+                }
+            }
+        }
+    }
+}
+
+component SteamPanel inherits Panel {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        alignment: start;
+        Eyebrow {
+            text: "STEAM";
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 24px;
+                background: Theme.steam;
+                Icon {
+                    source: @image-url("../assets/icons/cloud.svg");
+                    size: 22px;
+                    colorize: Theme.steam-open-text;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Rt.steam-connected ? "Steam account · \{Rt.steam-account}" : "Steam account";
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: Rt.steam-connected ? "Connected: Steam Cloud saves sync on launch." : "Not connected. Link it to pull and push Steam Cloud saves.";
+                    font-size: 14px;
+                    color: Theme.text-mid;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Under the account, so the panel holds in a narrow column.
+        HorizontalLayout {
+            alignment: start;
+            if !Rt.steam-connected: SlashButton {
+                kind: ButtonKind.steam;
+                text: "Connect to Steam account";
+                icon: @image-url("../assets/icons/link.svg");
+                height: 48px;
+                pad-left: 22px;
+                pad-right: 22px;
+                clicked => {
+                    Rt.login-open = true;
+                }
+            }
+            if Rt.steam-connected: SlashButton {
+                text: "Log out";
+                has-icon: false;
+                height: 48px;
+                pad-left: 22px;
+                pad-right: 22px;
+                enabled: Rt.task-state != "running";
+                clicked => {
+                    Rt.logout();
+                }
+            }
+        }
+    }
+}
+
+component LibraryPanel inherits Panel {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        alignment: start;
+        Eyebrow {
+            text: "LIBRARY";
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Text {
+                text: Store.game-count;
+                font-family: Theme.title-font;
+                font-size: 44px;
+                color: Theme.text;
+            }
+
+            Text {
+                text: "games read from";
+                font-size: 14px;
+                color: Theme.text-mid;
+                vertical-alignment: bottom;
+            }
+        }
+
+        // `stdg_launcher::library::default_game_dirs()`, as the runtime reads them.
+        Code {
+            text: Rt.library-dirs;
+        }
+
+        // `stdgames storage`.
+        VerticalLayout {
+            spacing: 8px;
+            for storage in Rt.storages: HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: storage.name;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    width: 64px;
+                }
+
+                Text {
+                    text: storage.path;
+                    font-family: Theme.mono-font;
+                    font-size: 12px;
+                    color: storage.usable ? Theme.text-mid : Theme.warn-text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: storage.usable ? storage.size : "";
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            SlashButton {
+                text: "Open folder";
+                icon: @image-url("../assets/icons/folder.svg");
+                pad-left: 18px;
+                pad-right: 18px;
+                clicked => {
+                    Store.open-folder();
+                }
+            }
+
+            SlashButton {
+                text: "Rescan";
+                icon: @image-url("../assets/icons/rescan.svg");
+                pad-left: 18px;
+                pad-right: 18px;
+                clicked => {
+                    Store.rescan();
+                }
+            }
+        }
+    }
+}
+
+component CommunityPanel inherits Panel {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        alignment: start;
+        Eyebrow {
+            text: "COMMUNITY";
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            CommunityLink {
+                url: "https://discord.gg/YR7fwGy5D7";
+                title: "Join us on Discord";
+                subtitle: "Chat with the team and players";
+                icon: @image-url("../assets/icons/chat.svg");
+            }
+
+            CommunityLink {
+                url: "https://github.com/Equoo/STDGames";
+                title: "Star us on GitHub";
+                subtitle: "Follow the project";
+                icon: @image-url("../assets/icons/star.svg");
+            }
+        }
+    }
+}
+
+component DownloadsPanel inherits Panel {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        alignment: start;
+        Eyebrow {
+            text: "DOWNLOADS";
+        }
+
+        Text {
+            text: Rt.downloads.length == 0 ? "No game installed from the game server." : "Installed";
+            font-size: 13px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+
+        for row in Rt.downloads: DownloadLine {
+            item: row;
+        }
+        if Rt.server-games.length > 0: Text {
+            text: "On the game server";
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+        for row in Rt.server-games: DownloadLine {
+            item: row;
+        }
+        if Rt.downloads-message != "": Text {
+            text: Rt.downloads-message;
+            font-size: 13px;
+            color: Theme.text-mid;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            SlashButton {
+                text: "Check the game server";
+                icon: @image-url("../assets/icons/rescan.svg");
+                height: 40px;
+                pad-left: 16px;
+                pad-right: 16px;
+                clicked => {
+                    Rt.check-server();
+                }
+            }
+
+            SlashButton {
+                text: "Token";
+                icon: @image-url("../assets/icons/link.svg");
+                height: 40px;
+                pad-left: 16px;
+                pad-right: 16px;
+                clicked => {
+                    Rt.token-open = true;
+                }
+            }
+        }
+    }
+}
+
+component ClientsPanel inherits Panel {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 8px;
+        alignment: start;
+        Eyebrow {
+            text: "CLIENTS";
+        }
+
+        for client in Rt.clients: ClientLine {
+            client: client;
+        }
+        if Rt.clients-message != "" || Rt.clients.length == 0: Text {
+            text: Rt.clients-message != "" ? Rt.clients-message : "Reading the clients…";
+            font-size: 13px;
+            color: Theme.text-mid;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// A responsive grid of panels: 1 column under 860px, 2 under 1380px, then 3;
+// the content is capped at 1760px and centered. The panels of a row share
+// its height. The title sits on the grid's left edge.
+export component SettingsPage inherits VerticalLayout {
+    in property <length> avail;
+    property <length> gutter: 20px;
+    property <length> content: min(1760px, root.avail);
+    property <int> columns: root.content < 860px ? 1 : root.content < 1380px ? 2 : 3;
+    // Equal columns (stretch alone would follow each panel's preferred width).
+    property <length> col2: (root.content - root.gutter) / 2;
+    property <length> col3: (root.content - 2 * root.gutter) / 3;
+    padding-left: (root.avail - root.content) / 2;
+    padding-right: (root.avail - root.content) / 2;
+    spacing: root.gutter;
+    alignment: start;
+    init => {
+        Rt.refresh-settings();
+    }
+
+    // SETTINGS  v0.3.0, on one baseline (as LIBRARY and its count).
+    HorizontalLayout {
+        spacing: 16px;
+        alignment: start;
+        padding-bottom: 8px;
+        Text {
+            text: "SETTINGS";
+            font-family: Theme.title-font;
+            font-size: 56px;
+            letter-spacing: 1.68px;
+            color: Theme.text;
+        }
+
+        VerticalLayout {
+            alignment: end;
+            padding-bottom: 12px;
+            Text {
+                text: "v0.3.0";
+                font-family: Theme.mono-font;
+                font-size: 13px;
+                color: Theme.text-muted;
+            }
+        }
+    }
+
+    // One column: preferences, then the runtime.
+    if root.columns == 1: VerticalLayout {
+        spacing: root.gutter;
+        AppearancePanel { }
+        SteamPanel { }
+        LibraryPanel { }
+        DownloadsPanel { }
+        ClientsPanel { }
+        CommunityPanel { }
+    }
+
+    // Two: Appearance | Steam, Library | Downloads, Clients | Community.
+    if root.columns == 2: VerticalLayout {
+        spacing: root.gutter;
+        HorizontalLayout {
+            spacing: root.gutter;
+            AppearancePanel {
+                width: root.col2;
+            }
+
+            SteamPanel {
+                width: root.col2;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: root.gutter;
+            LibraryPanel {
+                width: root.col2;
+            }
+
+            DownloadsPanel {
+                width: root.col2;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: root.gutter;
+            ClientsPanel {
+                width: root.col2;
+            }
+
+            CommunityPanel {
+                width: root.col2;
+            }
+        }
+    }
+
+    // Three: you (Appearance | Steam | Community), then the runtime
+    // (Library | Downloads | Clients).
+    if root.columns == 3: VerticalLayout {
+        spacing: root.gutter;
+        HorizontalLayout {
+            spacing: root.gutter;
+            AppearancePanel {
+                width: root.col3;
+            }
+
+            SteamPanel {
+                width: root.col3;
+            }
+
+            CommunityPanel {
+                width: root.col3;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: root.gutter;
+            LibraryPanel {
+                width: root.col3;
+            }
+
+            DownloadsPanel {
+                width: root.col3;
+            }
+
+            ClientsPanel {
+                width: root.col3;
+            }
+        }
+    }
+}

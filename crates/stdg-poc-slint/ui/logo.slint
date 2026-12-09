@@ -1,0 +1,218 @@
+// The STD|GAMES mark, built from the splash's pieces (`assets/splash/`) with
+// the layout of the art direction's Main mockup: a 576×315 design-pixel box.
+
+// One piece of the mark: a rectangle given in design pixels inside the logo
+// box, zoomed by `zoom` around the box's center, moved by `(dx, dy)` (already
+// zoomed), with an optional clip reveal (CSS `clip-path: inset(...)`).
+export component LogoPiece inherits Rectangle {
+    in property <image> source;
+    // Design pixels → logical pixels.
+    in property <float> k: 1;
+    in property <float> zoom: 1;
+    in property <float> px;
+    in property <float> py;
+    in property <float> pw;
+    in property <float> ph;
+    in property <float> dx;
+    in property <float> dy;
+    // 0 none, 1 from the bottom, 2 from the top, 3 from the right.
+    in property <int> reveal: 0;
+    // How much shows (`reveal` != 0).
+    in property <float> shown: 1;
+
+    // The whole piece, in logical pixels of the logo box.
+    property <length> rx: (288 + (root.px - 288) * root.zoom + root.dx) * root.k * 1px;
+    property <length> ry: (157.5 + (root.py - 157.5) * root.zoom + root.dy) * root.k * 1px;
+    property <length> rw: root.pw * root.zoom * root.k * 1px;
+    property <length> rh: root.ph * root.zoom * root.k * 1px;
+    property <length> hide-y: root.reveal == 1 ? root.rh * (1 - root.shown) : 0;
+    property <length> hide-x: root.reveal == 3 ? root.rw * (1 - root.shown) : 0;
+
+    x: root.rx + root.hide-x;
+    y: root.ry + root.hide-y;
+    width: root.rw - root.hide-x;
+    height: root.reveal == 2 ? root.rh * root.shown : root.rh - root.hide-y;
+    clip: root.reveal != 0;
+
+    Image {
+        x: -root.hide-x;
+        y: -root.hide-y;
+        width: root.rw;
+        height: root.rh;
+        source: root.source;
+        image-fit: ImageFit.fill;
+    }
+}
+
+// CSS `@keyframes` with linear timing, track by track.
+export global Keys {
+    // 0 before `a`, 1 after `b`, linear in between.
+    pure public function ramp(t: float, a: float, b: float) -> float {
+        return clamp((t - a) / (b - a), 0, 1);
+    }
+    // scaleY: 0 until .24, 1.15 at .30, 1 from .33.
+    pure public function bar(t: float) -> float {
+        return t < 0.30 ? 1.15 * root.ramp(t, 0.24, 0.30) : 1.15 - 0.15 * root.ramp(t, 0.30, 0.33);
+    }
+    // scaleX: .45 at .62, .6 at .70, 1 at .82.
+    pure public function load(t: float) -> float {
+        return t < 0.62 ? 0.45 * root.ramp(t, 0.50, 0.62) : t < 0.70 ? 0.45 + 0.15 * root.ramp(t, 0.62, 0.70) : 0.6 + 0.4 * root.ramp(t, 0.70, 0.82);
+    }
+    pure public function glow-opacity(t: float) -> float {
+        return t < 0.45 ? 0.55 * root.ramp(t, 0.20, 0.45) : t < 0.80 ? 0.55 - 0.20 * root.ramp(t, 0.45, 0.80) : 0.35 * (1 - root.ramp(t, 0.80, 0.95));
+    }
+    pure public function glow-scale(t: float) -> float {
+        return t < 0.45 ? 0.6 + 0.4 * root.ramp(t, 0.20, 0.45) : 1 + 0.1 * root.ramp(t, 0.45, 0.95);
+    }
+}
+
+
+// The logo's build-up, as in the splash: S/T/D with their clip reveals, the
+// shine over STD, the bar's overshoot, G·A·M·E·S staggered. `t` is the
+// splash's progress (0..1 over its 5 s); `zoom` and `fade` are the splash's
+// exit, left at 1 elsewhere. Placed over the 576×315 logo box, scaled by `k`.
+export component LogoBuild inherits Rectangle {
+    in property <float> k: 1;
+    in property <float> t: 1;
+    in property <float> zoom: 1;
+    in property <float> fade: 1;
+    property <float> s-in: Keys.ramp(root.t, 0.04, 0.16);
+    property <float> t-in: Keys.ramp(root.t, 0.08, 0.20);
+    property <float> d-in: Keys.ramp(root.t, 0.12, 0.24);
+    property <float> grow: Keys.bar(root.t);
+    width: 576 * root.k * 1px;
+    height: 315 * root.k * 1px;
+
+    // S rises from below, revealed bottom-up.
+    LogoPiece {
+        source: @image-url("assets/splash/letter-s.png");
+        k: root.k;
+        zoom: root.zoom;
+        px: -3;
+        py: -3;
+        pw: 162;
+        ph: 243;
+        dy: 56 * (1 - root.s-in) * root.zoom;
+        reveal: 1;
+        shown: root.s-in;
+        opacity: root.s-in * root.fade;
+    }
+
+    // T drops from above, revealed top-down.
+    LogoPiece {
+        source: @image-url("assets/splash/letter-t.png");
+        k: root.k;
+        zoom: root.zoom;
+        px: 172.5;
+        py: -3;
+        pw: 196.5;
+        ph: 201;
+        dy: -56 * (1 - root.t-in) * root.zoom;
+        reveal: 2;
+        shown: root.t-in;
+        opacity: root.t-in * root.fade;
+    }
+
+    // D slides in from the right, revealed right to left.
+    LogoPiece {
+        source: @image-url("assets/splash/letter-d.png");
+        k: root.k;
+        zoom: root.zoom;
+        px: 384;
+        py: -3;
+        pw: 196.5;
+        ph: 201;
+        dx: 48 * (1 - root.d-in) * root.zoom;
+        reveal: 3;
+        shown: root.d-in;
+        opacity: root.d-in * root.fade;
+    }
+
+    // The white sweep over STD: one frame of the baked 24-frame sheet.
+    if root.t >= 0.44 && root.t < 0.57: Rectangle {
+        property <int> frame: round(Keys.ramp(root.t, 0.44, 0.56) * 23);
+        x: 288 * (1 - root.zoom) * root.k * 1px;
+        y: 157.5 * (1 - root.zoom) * root.k * 1px;
+        width: 576 * root.zoom * root.k * 1px;
+        height: 240 * root.zoom * root.k * 1px;
+        opacity: 0.85 * root.fade;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("assets/splash/shine.png");
+            source-clip-x: 0;
+            source-clip-y: parent.frame * 240;
+            source-clip-width: 576;
+            source-clip-height: 240;
+            image-fit: ImageFit.fill;
+        }
+    }
+
+    // The bar grows up from its base, with a small overshoot.
+    LogoPiece {
+        source: @image-url("assets/splash/bar.png");
+        k: root.k;
+        zoom: root.zoom;
+        px: 189;
+        py: 231 + 84 * (1 - root.grow);
+        pw: 18;
+        ph: 84 * root.grow;
+        opacity: root.fade;
+        visible: root.grow > 0;
+    }
+
+    // G·A·M·E·S, each 2% after the previous one.
+    for piece[i] in [
+        { x: 231, w: 63, img: @image-url("assets/splash/games-g.png") },
+        { x: 298.5, w: 66, img: @image-url("assets/splash/games-a.png") },
+        { x: 372, w: 69, img: @image-url("assets/splash/games-m.png") },
+        { x: 453, w: 54, img: @image-url("assets/splash/games-e.png") },
+        { x: 510, w: 57, img: @image-url("assets/splash/games-s.png") },
+    ]: LogoPiece {
+        property <float> p: Keys.ramp(root.t, 0.29 + 0.02 * i, 0.35 + 0.02 * i);
+        source: piece.img;
+        k: root.k;
+        zoom: root.zoom;
+        px: piece.x;
+        py: 231;
+        pw: piece.w;
+        ph: 84;
+        dx: -14 * (1 - self.p) * root.zoom;
+        opacity: self.p * root.fade;
+    }
+}
+
+// The mark in the header. At rest: the splash's last full frame. On hover it
+// replays the build-up (splash 0 → 0.57, compressed to `HOVER` = 1.2 s); a
+// leave lets it finish, and a hover while it plays does not restart it.
+export component LogoMark inherits Rectangle {
+    // Splash progress at rest: everything in, the shine gone, no exit.
+    out property <float> rest: 0.57;
+    out property <duration> play-time: 1200ms;
+    out property <bool> playing;
+    property <duration> started;
+    height: root.width * 315 / 576;
+
+    LogoBuild {
+        k: root.width / 576px;
+        // `animation-tick()` only while playing: no redraws at rest.
+        t: root.playing ? root.rest * min(1, (animation-tick() - root.started) / root.play-time) : root.rest;
+    }
+
+    Timer {
+        interval: root.play-time;
+        running: root.playing;
+        triggered => {
+            root.playing = false;
+        }
+    }
+
+    touch := TouchArea {
+        changed has-hover => {
+            if self.has-hover && !root.playing {
+                root.started = animation-tick();
+                root.playing = true;
+            }
+        }
+    }
+}

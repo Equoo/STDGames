@@ -1,0 +1,555 @@
+// The button family of the art direction's Buttons mockup: slashed parallelograms,
+// slanted chips, cut-corner panels, nav tabs.
+
+import { Theme } from "theme.slint";
+
+// `clip-path: polygon(S 0, 100% 0, calc(100% - S) 100%, 0 100%)`.
+export component Slash inherits Path {
+    in property <length> slant: 10px;
+    width: 100%;
+    height: 100%;
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+    fit: ImageFit.fill;
+    MoveTo {
+        x: root.slant / 1px;
+        y: 0;
+    }
+    LineTo {
+        x: root.width / 1px;
+        y: 0;
+    }
+    LineTo {
+        x: (root.width - root.slant) / 1px;
+        y: root.height / 1px;
+    }
+    LineTo {
+        x: 0;
+        y: root.height / 1px;
+    }
+    Close { }
+}
+
+// CSS `box-shadow: inset 4px 0 0 C` under the slash clip: a slanted 4px band.
+component SlashEdge inherits Path {
+    in property <length> slant: 10px;
+    in property <length> thickness: 4px;
+    width: 100%;
+    height: 100%;
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+    fit: ImageFit.fill;
+    MoveTo {
+        x: root.slant / 1px;
+        y: 0;
+    }
+    LineTo {
+        x: (root.slant + root.thickness) / 1px;
+        y: 0;
+    }
+    LineTo {
+        x: root.thickness / 1px;
+        y: root.height / 1px;
+    }
+    LineTo {
+        x: 0;
+        y: root.height / 1px;
+    }
+    Close { }
+}
+
+// `clip-path: polygon(0 0, calc(100% - C) 0, 100% C, 100% 100%, 0 100%)`.
+export component CutCorner inherits Path {
+    in property <length> cut: 20px;
+    width: 100%;
+    height: 100%;
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+    fit: ImageFit.fill;
+    MoveTo {
+        x: 0;
+        y: 0;
+    }
+    LineTo {
+        x: (root.width - root.cut) / 1px;
+        y: 0;
+    }
+    LineTo {
+        x: root.width / 1px;
+        y: root.cut / 1px;
+    }
+    LineTo {
+        x: root.width / 1px;
+        y: root.height / 1px;
+    }
+    LineTo {
+        x: 0;
+        y: root.height / 1px;
+    }
+    Close { }
+}
+
+// A panel: one cut corner and a 2px pink top line (clipped by the corner too).
+export component Panel inherits Rectangle {
+    in property <brush> fill: Theme.panel;
+    in property <length> cut: 20px;
+    in property <brush> line: rgba(211, 80, 120, 0.5);
+    CutCorner {
+        cut: root.cut;
+        fill: root.fill;
+    }
+
+    Path {
+        width: 100%;
+        height: 2px;
+        y: 0;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: self.width / 1px;
+        viewbox-height: 2;
+        fit: ImageFit.fill;
+        fill: root.line;
+        MoveTo {
+            x: 0;
+            y: 0;
+        }
+        LineTo {
+            x: (root.width - root.cut) / 1px;
+            y: 0;
+        }
+        LineTo {
+            x: (root.width - root.cut + 2px) / 1px;
+            y: 2;
+        }
+        LineTo {
+            x: 0;
+            y: 2;
+        }
+        Close { }
+    }
+
+    @children
+}
+
+export component Icon inherits Image {
+    in property <length> size: 16px;
+    width: self.size;
+    height: self.size;
+    image-fit: contain;
+}
+
+// What a button looks like in one state.
+struct Look {
+    fill: brush,
+    text: color,
+    // Inset 1px outline; transparent for none.
+    outline: color,
+    // Inset 4px left band; transparent for none.
+    edge: color,
+    nudge: length,
+    // `inset 0 2px 0 rgba(255,255,255,A)`.
+    highlight: color,
+    // `inset 0 3px 8px rgba(0,0,0,.35)`.
+    sunken: bool,
+    glow: bool,
+}
+
+export enum ButtonKind { play, stop, secondary, steam, favorite, icon }
+
+// One slashed button. `force` pins a state for the gallery:
+// -1 live, 0 default, 1 hover, 2 pressed / selected, 3 disabled.
+export component SlashButton inherits Rectangle {
+    in property <ButtonKind> kind: ButtonKind.secondary;
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    in property <length> icon-size: 16px;
+    // A muted word before the text ("Mode").
+    in property <string> prefix;
+    in property <bool> chevron;
+    in property <bool> chevron-open;
+    in property <bool> enabled: true;
+    // Favorite: in favorites. Steam: menu open. Icon: done.
+    in property <bool> selected;
+    in property <length> slant: root.kind == ButtonKind.play || root.kind == ButtonKind.stop ? 14px : root.kind == ButtonKind.icon ? 8px : 10px;
+    in property <length> pad-left: root.kind == ButtonKind.play || root.kind == ButtonKind.stop ? 28px : root.kind == ButtonKind.steam ? 18px : 20px;
+    in property <length> pad-right: root.kind == ButtonKind.play || root.kind == ButtonKind.stop ? 34px : root.kind == ButtonKind.steam ? 16px : 20px;
+    in property <int> force: -1;
+    // Drawn over a hero image: keeps the dark theme's look in both themes.
+    in property <bool> on-image;
+    // 0..1: a progress fill (the slash at full color up to it, faded after).
+    in property <float> progress: -1;
+    callback clicked();
+    property <color> ov: root.on-image ? #FFFFFF : Theme.ink;
+
+    out property <bool> hovered: root.force == 1 || (root.force == -1 && touch.has-hover && root.enabled);
+    out property <bool> pressed: root.force == 2 || (root.force == -1 && touch.pressed && root.enabled);
+    property <bool> disabled: root.force == 3 || !root.enabled;
+    property <bool> big: root.kind == ButtonKind.play || root.kind == ButtonKind.stop;
+
+    property <Look> look: root.disabled ? {
+        fill: Theme.ink.with-alpha(0.05),
+        text: root.kind == ButtonKind.stop ? Theme.text-muted : Theme.text-disabled,
+        outline: transparent,
+        edge: transparent,
+        nudge: 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : root.kind == ButtonKind.play || (root.kind == ButtonKind.stop && (root.hovered || root.pressed)) ? {
+        fill: root.pressed ? Theme.play-pressed : Theme.play,
+        text: white,
+        outline: transparent,
+        edge: transparent,
+        nudge: root.hovered && !root.pressed ? 4px : 0,
+        highlight: root.hovered && !root.pressed ? Theme.ink.with-alpha(0.28) : transparent,
+        sunken: root.pressed,
+        glow: root.hovered && !root.pressed,
+    } : root.kind == ButtonKind.stop ? {
+        fill: Theme.text,
+        text: Theme.light ? #FFFFFF : #2A0E24,
+        outline: transparent,
+        edge: transparent,
+        nudge: 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : root.kind == ButtonKind.steam ? {
+        fill: root.pressed || root.selected ? Theme.steam-pressed : root.hovered ? Theme.steam-hover : Theme.steam,
+        text: root.pressed || root.selected ? Theme.steam-open-text : root.hovered ? Theme.strong : Theme.steam-text,
+        outline: root.pressed || root.selected ? Theme.steam-outline : Theme.steam-outline.with-alpha(root.hovered ? 0.75 : 0.35),
+        edge: transparent,
+        nudge: root.hovered && !root.pressed ? 2px : 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : root.kind == ButtonKind.favorite && (root.selected || root.pressed) ? {
+        fill: root.hovered ? rgba(211, 80, 120, 0.30) : rgba(211, 80, 120, 0.20),
+        text: root.hovered ? Theme.pink-light : Theme.pink-text,
+        outline: root.hovered ? rgba(211, 80, 120, 0.8) : rgba(211, 80, 120, 0.55),
+        edge: transparent,
+        nudge: 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : root.kind == ButtonKind.favorite ? {
+        fill: root.hovered ? Theme.ink.with-alpha(0.13) : Theme.ink.with-alpha(0.07),
+        text: root.hovered ? Theme.pink-text : Theme.text,
+        outline: transparent,
+        edge: transparent,
+        nudge: 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : root.kind == ButtonKind.icon && (root.selected || root.pressed) ? {
+        fill: rgba(211, 80, 120, 0.20),
+        text: Theme.pink-text,
+        outline: transparent,
+        edge: transparent,
+        nudge: 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : root.kind == ButtonKind.icon ? {
+        fill: root.hovered ? Theme.ink.with-alpha(0.13) : Theme.ink.with-alpha(0.07),
+        text: root.hovered ? Theme.strong : Theme.text-mid,
+        outline: transparent,
+        edge: transparent,
+        nudge: 0,
+        highlight: transparent,
+        sunken: false,
+        glow: false,
+    } : {
+        fill: root.ov.with-alpha(root.pressed ? 0.04 : root.hovered ? 0.13 : 0.07),
+        text: root.hovered && !root.pressed ? (root.on-image ? #FFFFFF : Theme.strong) : (root.on-image ? #E8ECF7 : Theme.text),
+        outline: transparent,
+        edge: transparent,
+        nudge: root.hovered && !root.pressed ? 2px : 0,
+        highlight: root.hovered && !root.pressed ? Theme.ink.with-alpha(0.12) : transparent,
+        sunken: root.pressed,
+        glow: false,
+    };
+
+    height: root.big ? 56px : 44px;
+    width: root.kind == ButtonKind.icon ? root.height : content.preferred-width;
+
+    body := Rectangle {
+        x: root.look.nudge;
+        width: root.width;
+        height: root.height;
+        animate x { duration: 150ms; }
+
+        // `filter: drop-shadow(0 6px 18px rgba(211,80,120,.55))` of the slash: Slint
+        // shadows only rectangles, so a rectangle hidden inside the slash casts it.
+        Rectangle {
+            x: root.slant;
+            width: parent.width - 2 * root.slant;
+            background: Theme.play;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: root.look.glow ? rgba(211, 80, 120, 0.55) : transparent;
+            animate drop-shadow-color { duration: 150ms; }
+            // Hidden once the shadow faded: disabled slashes are translucent.
+            visible: root.big && !root.disabled && !root.pressed && (root.look.glow || root.hovered);
+        }
+
+        Slash {
+            slant: root.slant;
+            fill: root.progress >= 0 ? root.look.fill.with-alpha(0.38) : root.look.fill;
+            animate fill { duration: 150ms; }
+        }
+
+        if root.progress >= 0: Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            clip: true;
+            animate width { duration: 250ms; }
+            Slash {
+                x: 0;
+                width: root.width;
+                slant: root.slant;
+                fill: root.look.fill;
+            }
+        }
+
+        if root.look.sunken: Slash {
+            slant: root.slant;
+            fill: @linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 22%);
+        }
+
+        if root.look.edge != transparent: SlashEdge {
+            slant: root.slant;
+            fill: root.look.edge;
+        }
+
+        // Inset outline: the slash clips it away on the slanted sides.
+        Rectangle {
+            y: 0;
+            x: root.slant;
+            height: 1px;
+            width: parent.width - root.slant;
+            background: root.look.outline;
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            x: 0;
+            height: 1px;
+            width: parent.width - root.slant;
+            background: root.look.outline;
+        }
+
+        Rectangle {
+            y: 0;
+            x: root.slant;
+            height: 2px;
+            width: parent.width - root.slant;
+            background: root.look.highlight;
+        }
+
+        content := HorizontalLayout {
+            padding-left: root.kind == ButtonKind.icon ? 0 : root.pad-left;
+            padding-right: root.kind == ButtonKind.icon ? 0 : root.pad-right;
+            padding-top: root.big ? 3px : 0;
+            spacing: root.big ? 12px : 10px;
+            alignment: center;
+
+            if root.has-icon: Icon {
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                size: root.icon-size;
+                colorize: root.look.text;
+            }
+            if root.prefix != "": Text {
+                text: root.prefix;
+                color: Theme.text-muted;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            if root.text != "": Text {
+                text: root.text;
+                color: root.look.text;
+                font-family: root.big ? Theme.title-font : "Inter";
+                font-size: root.big ? 26px : 14px;
+                font-weight: root.big ? 400 : 600;
+                letter-spacing: root.big ? 2.08px : 0;
+                vertical-alignment: center;
+                animate color { duration: 150ms; }
+            }
+            if root.chevron: Icon {
+                y: (parent.height - self.height) / 2;
+                source: @image-url("assets/icons/chevron-down.svg");
+                size: 14px;
+                colorize: root.look.text;
+                transform-rotation: root.chevron-open ? 180deg : 0deg;
+                animate transform-rotation { duration: 150ms; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.not-allowed;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A slanted tag or filter chip.
+export component Tag inherits Rectangle {
+    in property <string> text;
+    in property <brush> fill: Theme.ink.with-alpha(0.10);
+    in property <color> text-color: Theme.text;
+    height: 26px;
+    width: label.preferred-width + 32px;
+    Slash {
+        slant: 7px;
+        fill: root.fill;
+    }
+
+    label := Text {
+        text: root.text;
+        color: root.text-color;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.72px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component FilterChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> more;
+    in property <int> force: -1;
+    callback clicked();
+    property <bool> hovered: root.force == 1 || (root.force == -1 && touch.has-hover);
+    height: 34px;
+    width: label.preferred-width + (root.more ? 32px : 28px);
+    Slash {
+        slant: 7px;
+        fill: root.more ? transparent : root.selected ? Theme.chip-selected : root.hovered ? Theme.ink.with-alpha(0.13) : Theme.ink.with-alpha(0.06);
+        animate fill { duration: 150ms; }
+    }
+
+    if root.selected: SlashEdge {
+        slant: 7px;
+        fill: Theme.pink;
+    }
+    label := Text {
+        text: root.text;
+        color: root.more ? Theme.link : root.selected ? Theme.pink-light : root.hovered ? Theme.strong : Theme.text-soft;
+        font-size: 13px;
+        font-weight: root.more ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        animate color { duration: 150ms; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A Bebas header tab with its underline.
+export component NavTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    // The backdrop is light: dark text reads better. Set by the contrast
+    // sampler in the header; elsewhere it follows the theme. The tone depends
+    // only on this, never on the theme, so both directions work in both themes.
+    in property <bool> dark: Theme.light;
+    in property <bool> hide-text;
+    in property <length> font-size: 22px;
+    in property <int> force: -1;
+    callback clicked();
+    out property <bool> hovered: root.force == 1 || (root.force == -1 && touch.has-hover);
+    property <bool> disabled: root.force == 3;
+    // Where the glyphs are, for the contrast sampler.
+    out property <length> text-x: label.x;
+    out property <length> text-y: label.y;
+    out property <length> text-width: label.width;
+    out property <length> text-height: label.height;
+
+    width: label.preferred-width;
+    height: 7px + label.preferred-height + 4px + 3px;
+
+    label := Text {
+        x: 0;
+        y: 7px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.text;
+        font-family: Theme.title-font;
+        font-size: root.font-size;
+        letter-spacing: root.font-size * 0.05;
+        // `visible`, not `color`: an animated color would still be drawn in
+        // the snapshot taken right after hiding it.
+        visible: !root.hide-text;
+        // Active > hover > idle in each tone.
+        color: root.dark
+            ? (root.disabled ? #A69DBA : root.active || root.force == 2 ? #1A0F33 : root.hovered ? #2D1B4E : #4F4268)
+            : (root.disabled ? #5E6685 : root.active || root.force == 2 ? #FFFFFF : root.hovered ? #E8ECF7 : #B3BBD6);
+        animate color { duration: 150ms; }
+    }
+
+    Rectangle {
+        y: label.y + label.height + 4px;
+        height: 3px;
+        border-radius: 2px;
+        background: root.active || root.force == 2 ? Theme.bar-h : root.hovered ? (root.dark ? rgba(45, 27, 78, 0.22) : rgba(255, 255, 255, 0.16)) : transparent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The small uppercase label of a section ("APPEARANCE").
+export component Eyebrow inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 1.44px;
+    color: Theme.text-muted;
+}
+
+export component Heading inherits Text {
+    font-size: 20px;
+    font-weight: 600;
+    color: Theme.text;
+}
+
+// Monospace path box.
+export component Code inherits Rectangle {
+    in property <string> text;
+    background: Theme.ink.with-alpha(0.05);
+    border-radius: 4px;
+    min-height: label.preferred-height + 16px;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        label := Text {
+            text: root.text;
+            font-family: Theme.mono-font;
+            font-size: 13px;
+            color: Theme.text-soft;
+            wrap: char-wrap;
+        }
+    }
+}

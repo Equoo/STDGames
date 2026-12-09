@@ -1,0 +1,184 @@
+// The states grid of the art direction's Buttons mockup, built from the real widgets
+// with their state pinned (`force`), to compare with `Buttons.png`.
+
+import { Theme } from "../theme.slint";
+import { SlashButton, ButtonKind, NavTab } from "../widgets.slint";
+
+component Label inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    width: 200px;
+    alignment: center;
+    spacing: 4px;
+    Text {
+        text: root.title;
+        font-size: 16px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+
+    Text {
+        text: root.subtitle;
+        font-size: 13px;
+        color: Theme.text-muted;
+    }
+}
+
+component Cell inherits VerticalLayout {
+    in property <string> caption;
+    width: 222px;
+    alignment: center;
+    spacing: 8px;
+    HorizontalLayout {
+        alignment: start;
+        @children
+    }
+
+    if root.caption != "": Text {
+        text: root.caption;
+        font-size: 11px;
+        color: Theme.text-muted;
+    }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.ink.with-alpha(0.08);
+}
+
+component Tile inherits HorizontalLayout {
+    in property <int> state;
+    spacing: 10px;
+    alignment: start;
+    Rectangle {
+        width: 4px;
+        height: 28px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 2px;
+        background: root.state >= 2 ? Theme.bar-v : root.state == 1 ? Theme.ink.with-alpha(0.16) : transparent;
+    }
+
+    Rectangle {
+        width: 48px;
+        height: 48px;
+        border-radius: 4px;
+        background: #5C165B;
+        opacity: root.state == 0 ? 0.55 : 1;
+        transform-scale: root.state == 1 ? 1.06 : 1;
+        Rectangle {
+            border-radius: 4px;
+            border-width: 2px;
+            border-color: root.state >= 2 ? Theme.pink : root.state == 1 ? Theme.ink.with-alpha(0.35) : transparent;
+        }
+
+        if root.state == 3: Rectangle {
+            x: parent.width - 14px;
+            y: parent.height - 14px;
+            width: 9px;
+            height: 9px;
+            border-radius: 4.5px;
+            background: #4ADE80;
+            border-width: 2px;
+            border-color: Theme.bg;
+        }
+    }
+}
+
+export component ButtonsPage inherits VerticalLayout {
+    spacing: 0;
+    alignment: start;
+
+    HorizontalLayout {
+        padding-bottom: 14px;
+        spacing: 16px;
+        Rectangle {
+            width: 200px;
+        }
+
+        for h in ["DEFAULT", "HOVER", "PRESSED / SELECTED", "DISABLED"]: Text {
+            width: 222px;
+            text: h;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 1.2px;
+            color: Theme.text-muted;
+        }
+    }
+
+    for row in 8: VerticalLayout {
+        Line { }
+
+        HorizontalLayout {
+            padding-top: 22px;
+            padding-bottom: 22px;
+            spacing: 16px;
+            Label {
+                title: ["Play", "Stop", "Favorite", "Steam", "Secondary", "Icon", "Nav tab", "Library tile"][row];
+                subtitle: ["Primary action", "Play while the game runs", "Toggle", "Anything linked to Steam", "Back, Mode, other actions", "Copy, open", "Header", "Sidebar"][row];
+            }
+
+            for state in 4: Cell {
+                caption: row == 1 ? ["Running", "Hover", "Pressed", "Stopping"][state]
+                    : row == 2 ? ["Default", "Hover", "Selected", "Selected + hover"][state]
+                    : row == 3 ? ["Default", "Hover", "Open (menu shown)", "Not connected"][state]
+                    : row == 5 ? ["Default", "Hover", "Done (copied)", "Disabled"][state]
+                    : row == 7 ? ["Default", "Hover", "Selected", "Selected + running"][state] : "";
+                if row == 0: SlashButton {
+                    kind: ButtonKind.play;
+                    text: "PLAY";
+                    icon: @image-url("../assets/icons/play.svg");
+                    icon-size: 18px;
+                    force: state;
+                }
+                if row == 1: SlashButton {
+                    kind: ButtonKind.stop;
+                    text: state == 3 ? "STOPPING…" : "STOP";
+                    icon: @image-url("../assets/icons/stop.svg");
+                    force: state;
+                }
+                // Favorite: default / hover / selected / selected + hover.
+                if row == 2: SlashButton {
+                    kind: ButtonKind.favorite;
+                    text: state >= 2 ? "In favorites" : "Add to favorites";
+                    icon: state >= 2 ? @image-url("../assets/icons/heart-filled.svg") : @image-url("../assets/icons/heart.svg");
+                    icon-size: 18px;
+                    height: 48px;
+                    selected: state >= 2;
+                    force: state == 3 ? 1 : state == 2 ? 0 : state;
+                }
+                if row == 3: SlashButton {
+                    kind: ButtonKind.steam;
+                    text: "Steam Cloud";
+                    icon: @image-url("../assets/icons/cloud.svg");
+                    chevron: true;
+                    chevron-open: state != 2;
+                    height: 48px;
+                    selected: state == 2;
+                    force: state == 2 ? 0 : state;
+                }
+                if row == 4: SlashButton {
+                    text: "Library";
+                    icon: @image-url("../assets/icons/arrow-left.svg");
+                    height: 48px;
+                    pad-left: 22px;
+                    pad-right: 22px;
+                    force: state;
+                }
+                if row == 5: SlashButton {
+                    kind: ButtonKind.icon;
+                    icon: state == 2 ? @image-url("../assets/icons/check.svg") : @image-url("../assets/icons/copy.svg");
+                    selected: state == 2;
+                    force: state == 2 ? 0 : state;
+                }
+                if row == 6: NavTab {
+                    text: "LIBRARY";
+                    font-size: 24px;
+                    force: state;
+                }
+                if row == 7: Tile {
+                    state: state;
+                }
+            }
+        }
+    }
+}

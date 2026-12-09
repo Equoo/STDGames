@@ -1,0 +1,96 @@
+// Drop-down menus: cut corner, inset outline, deep shadow.
+
+import { Theme } from "theme.slint";
+import { CutCorner, Icon } from "widgets.slint";
+
+export component MenuFrame inherits Rectangle {
+    in property <color> outline: Theme.ink.with-alpha(0.12);
+    in property <color> fill: Theme.menu;
+    // `box-shadow: 0 18px 40px rgba(0,0,0,.5)`, cast by a rectangle inside the shape.
+    Rectangle {
+        x: 14px;
+        width: parent.width - 28px;
+        y: 14px;
+        height: parent.height - 14px;
+        background: root.fill;
+        drop-shadow-offset-y: 18px;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: Theme.light ? rgba(45, 27, 78, 0.18) : rgba(0, 0, 0, 0.5);
+    }
+
+    CutCorner {
+        cut: 14px;
+        fill: root.fill;
+        stroke: root.outline;
+        stroke-width: 1px;
+    }
+
+    @children
+}
+
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <color> hover-fill: Theme.ink.with-alpha(0.08);
+    callback clicked();
+    height: 40px;
+    border-radius: 4px;
+    background: root.selected ? rgba(211, 80, 120, 0.14) : touch.has-hover ? root.hover-fill : transparent;
+    animate background { duration: 120ms; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.selected ? Theme.pink-text : touch.has-hover ? Theme.strong : Theme.text;
+            vertical-alignment: center;
+        }
+
+        if root.selected: Icon {
+            y: (parent.height - self.height) / 2;
+            source: @image-url("assets/icons/check.svg");
+            size: 16px;
+            colorize: Theme.pink-text;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component ChoiceMenu inherits MenuFrame {
+    in property <string> title;
+    in property <[string]> items;
+    in property <string> current;
+    callback picked(string);
+    width: 240px;
+    height: layout.preferred-height;
+    layout := VerticalLayout {
+        padding: 6px;
+        if root.title != "": HorizontalLayout {
+            padding-left: 12px;
+            height: 30px;
+            Text {
+                text: root.title;
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 1.1px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+        for item in root.items: MenuItem {
+            text: item;
+            selected: item == root.current;
+            clicked => {
+                root.picked(item);
+            }
+        }
+    }
+}

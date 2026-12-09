@@ -1,0 +1,282 @@
+// POC: the STDGames launcher in Slint, after the art direction's v2 mockups, dark and light.
+
+import { Theme, Store, GameItem, GameDetail, Chip, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
+import { LogOverlay, LoginDialog, TokenDialog, UninstallDialog } from "runtime.slint";
+import { NavTab } from "widgets.slint";
+import { Backdrop, BackdropMetrics } from "backdrop.slint";
+import { LogoMark } from "logo.slint";
+import { SplashWindow } from "splash.slint";
+import { Sidebar, Nav, SidebarMetrics } from "sidebar.slint";
+import { HomePage } from "pages/home.slint";
+import { LibraryPage } from "pages/library.slint";
+import { GamePage } from "pages/game.slint";
+import { SettingsPage } from "pages/settings.slint";
+import { ButtonsPage } from "pages/buttons.slint";
+
+export { Store, Nav, GameItem, GameDetail, Chip, Theme, SplashWindow, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow }
+
+// Rectangles of the nav labels, in window coordinates, for the contrast sampler.
+export struct Area {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+export component AppWindow inherits Window {
+    // The background's blurred blobs (`src/background.rs`), placed and
+    // colored by `Backdrop`.
+    in property <image> blob-0;
+    in property <image> blob-1;
+    in property <image> blob-2;
+
+    // Theme switch: the window as it was, fading out over the new theme.
+    in property <image> theme-fade-image;
+    property <bool> theme-fading;
+    property <duration> theme-fade-start;
+    callback start-theme-fade();
+    start-theme-fade => {
+        root.theme-fade-start = animation-tick();
+        root.theme-fading = true;
+    }
+    // Contrast result per nav label, set by the sampler.
+    in property <bool> home-dark;
+    in property <bool> library-dark;
+    in property <bool> settings-dark;
+    in property <bool> sampling;
+    in property <bool> blur-enabled: true;
+    // The header bar's tint (alpha of the theme background) and whether it
+    // spans the whole window. Light enough that what passes under the tabs
+    // still reads through: the nav contrast sampler picks the text tone from
+    // it, and a stronger tint (62% / 72%, rounds 8-10) turned every sample
+    // into the theme background, freezing the tabs on one tone.
+    // Settable to compare variants headlessly.
+    in property <float> bar-tint-dark: 0.18;
+    in property <float> bar-tint-light: 0.35;
+    in property <bool> bar-full: true;
+    // Snapshot helpers: pin hover / open states.
+    in property <int> force-nav: -1;
+    in property <int> force-play: -1;
+    in property <int> force-hover-row: -1;
+    in property <int> force-fav: -1;
+    in property <bool> mode-open;
+    in property <bool> cloud-open;
+    in property <bool> more-open;
+
+    out property <Area> home-area: { x: home.absolute-position.x + home.text-x, y: home.absolute-position.y + home.text-y, width: home.text-width, height: home.text-height };
+    out property <Area> library-area: { x: library.absolute-position.x + library.text-x, y: library.absolute-position.y + library.text-y, width: library.text-width, height: library.text-height };
+    out property <Area> settings-area: { x: settings.absolute-position.x + settings.text-x, y: settings.absolute-position.y + settings.text-y, width: settings.text-width, height: settings.text-height };
+    out property <length> sidebar-width: sidebar.width;
+    out property <length> max-scroll: max(0px, scroller.content-height - scroller.height);
+
+    changed width => {
+        Nav.backdrop-changed();
+    }
+    changed height => {
+        Nav.backdrop-changed();
+    }
+    // Whatever changes what is under the header asks for a new sample.
+    property <bool> light: Theme.light;
+    changed light => {
+        Nav.backdrop-changed();
+    }
+    property <int> page-shown: Nav.page;
+    changed page-shown => {
+        Nav.backdrop-changed();
+    }
+    property <bool> collapsed: Nav.collapsed;
+    changed collapsed => {
+        Nav.backdrop-changed();
+    }
+    property <string> game-shown: Store.detail.item.id;
+    changed game-shown => {
+        Nav.backdrop-changed();
+    }
+    property <string> featured-shown: Store.featured.id;
+    changed featured-shown => {
+        Nav.backdrop-changed();
+    }
+
+    property <length> header-height: 64px;
+    property <float> open: Nav.collapsed ? 0 : 1;
+    animate open { duration: SidebarMetrics.duration; easing: ease-in-out; }
+    property <length> main-x: sidebar.width;
+    // Page column: `padding: 16px 40px 56px 24px`; the game page has its own.
+    property <length> page-avail: root.width - root.main-x - 64px;
+
+    title: "STD Games — Slint POC";
+    preferred-width: 1440px;
+    preferred-height: 1000px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-family: "Inter";
+    default-font-size: 14px;
+
+    Backdrop {
+        width: 100%;
+        height: 100%;
+        sprite-0: root.blob-0;
+        sprite-1: root.blob-1;
+        sprite-2: root.blob-2;
+        game: Nav.page == 3;
+    }
+
+    // The page, scrolling under the header.
+    scroller := Flickable {
+        x: root.main-x;
+        width: root.width - root.main-x;
+        content-y <=> Nav.scroll-y;
+        content-height: Nav.page == 3 ? game.height + root.header-height : page.preferred-height + root.header-height + 16px + 56px;
+        changed content-y => {
+            Nav.backdrop-changed();
+        }
+
+        page := VerticalLayout {
+            x: 24px;
+            y: root.header-height + 16px;
+            width: root.page-avail;
+            height: self.preferred-height;
+            if Nav.page == 0: HomePage {
+                avail: root.page-avail;
+                force-play: root.force-play;
+            }
+            if Nav.page == 1: LibraryPage {
+                avail: root.page-avail;
+            }
+            if Nav.page == 2: SettingsPage {
+                avail: root.page-avail;
+            }
+            if Nav.page == 4: ButtonsPage { }
+        }
+
+        // Always there (hidden off its page) so its height is known.
+        game := GamePage {
+            x: 0;
+            y: root.header-height;
+            width: root.width - root.main-x;
+            visible: Nav.page == 3;
+            avail: root.width - root.main-x;
+            mode-open: root.mode-open;
+            cloud-open: root.cloud-open;
+            more-open: root.more-open;
+            force-fav: root.force-fav;
+        }
+    }
+
+    // Frosted header over the page, across the whole window: the nav tabs
+    // start at x = 120px, over the open sidebar (280px wide), so a bar that
+    // began at the sidebar's edge left HOME and LIBRARY on the bare backdrop
+    // and changed tone under SETTINGS. The collapsed rail draws its own
+    // backdrop on top, as a column.
+    Rectangle {
+        x: root.bar-full ? 0 : root.main-x;
+        y: 0;
+        width: root.width - self.x;
+        height: root.header-height;
+        background: Theme.bg.with-alpha(Theme.light ? root.bar-tint-light : root.bar-tint-dark);
+        backdrop-blur: root.blur-enabled ? 24px : 0px;
+    }
+
+    sidebar := Sidebar {
+        x: 0;
+        height: root.height;
+        header-height: root.header-height;
+        selected-id: Store.detail.item.id;
+        force-hover-row: root.force-hover-row;
+        changed width => {
+            Nav.backdrop-changed();
+        }
+    }
+
+    // Logo: in the header when the list is open, on top of the rail when closed.
+    LogoMark {
+        x: 14px + 10px * root.open;
+        width: 44px + 12px * root.open;
+        y: 16px + (root.header-height / 2 - self.height / 2 - 16px) * root.open;
+    }
+
+    HorizontalLayout {
+        x: 104px + 16px * root.open;
+        y: (root.header-height - self.height) / 2;
+        height: home.height;
+        spacing: 32px;
+        alignment: start;
+        home := NavTab {
+            text: "HOME";
+            active: Nav.page == 0;
+            dark: root.home-dark;
+            hide-text: root.sampling;
+            force: root.force-nav == 0 ? 1 : -1;
+            clicked => {
+                Nav.page = 0;
+                Nav.scroll-y = 0;
+            }
+        }
+
+        library := NavTab {
+            text: "LIBRARY";
+            active: Nav.page == 1 || Nav.page == 3;
+            dark: root.library-dark;
+            hide-text: root.sampling;
+            force: root.force-nav == 1 ? 1 : -1;
+            clicked => {
+                Nav.page = 1;
+                Nav.scroll-y = 0;
+            }
+        }
+
+        settings := NavTab {
+            text: "SETTINGS";
+            active: Nav.page == 2;
+            dark: root.settings-dark;
+            hide-text: root.sampling;
+            force: root.force-nav == 2 ? 1 : -1;
+            clicked => {
+                Nav.page = 2;
+                Nav.scroll-y = 0;
+            }
+        }
+    }
+
+    // Runtime dialogs, over everything.
+    if Rt.log-open: LogOverlay {
+        width: root.width;
+        height: root.height;
+    }
+    if Rt.login-open: LoginDialog {
+        width: root.width;
+        height: root.height;
+    }
+    if Rt.uninstall-open: UninstallDialog {
+        width: root.width;
+        height: root.height;
+    }
+    if Rt.token-open: TokenDialog {
+        width: root.width;
+        height: root.height;
+    }
+
+    // Over everything (it is the whole old window); takes no input.
+    if root.theme-fading: Image {
+        property <float> t: clamp((animation-tick() - root.theme-fade-start) / BackdropMetrics.duration, 0, 1);
+        width: root.width;
+        height: root.height;
+        source: root.theme-fade-image;
+        image-fit: fill;
+        // The contrast sampler measures the new theme, not this old image:
+        // the tab tones are right from the first sample after a switch.
+        visible: !root.sampling;
+        // ease-in-out (quadratic), as the other transitions.
+        opacity: 1 - (self.t < 0.5 ? 2 * self.t * self.t : 1 - (2 - 2 * self.t) * (2 - 2 * self.t) / 2);
+    }
+    Timer {
+        interval: 50ms;
+        running: root.theme-fading;
+        triggered => {
+            if animation-tick() - root.theme-fade-start >= BackdropMetrics.duration {
+                root.theme-fading = false;
+            }
+        }
+    }
+}

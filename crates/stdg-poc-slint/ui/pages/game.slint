@@ -1,0 +1,741 @@
+// The art direction's GamePage mockup: hero, actions, about, screenshots, details.
+
+import { Theme, Store, Rt } from "../theme.slint";
+import { RunNotice, ActivityStrip, SavesPanel } from "../runtime.slint";
+import { SlashButton, ButtonKind, Panel, Tag, Icon, Heading, Code, Slash } from "../widgets.slint";
+import { MenuFrame, MenuItem, ChoiceMenu } from "../menu.slint";
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    spacing: 4px;
+    Text {
+        text: root.label;
+        font-size: 12px;
+        color: Theme.text-muted;
+    }
+
+    @children
+}
+
+component CloudItem inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 58px;
+    opacity: root.enabled ? 1 : 0.5;
+    border-radius: 4px;
+    background: touch.has-hover ? Theme.steam-outline.with-alpha(0.14) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 17px;
+            background: Theme.steam;
+            Image {
+                width: 18px;
+                height: 18px;
+                source: root.icon;
+                colorize: Theme.steam-open-text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+
+            Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: Theme.text-muted;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.not-allowed;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A row of the primary button's menu: icon disc, title, detail.
+component ActionItem inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    // Destructive (Uninstall): red text and icon.
+    in property <bool> danger;
+    callback clicked();
+    property <color> tone: root.danger ? (Theme.light ? #B4233A : #FF8A9A) : Theme.pink-text;
+    height: root.subtitle == "" ? 44px : 54px;
+    opacity: root.enabled ? 1 : 0.5;
+    border-radius: 4px;
+    background: touch.has-hover ? (root.danger ? rgba(240, 90, 110, 0.12) : Theme.ink.with-alpha(0.08)) : transparent;
+    animate background { duration: 120ms; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 12px;
+        Rectangle {
+            width: 30px;
+            height: 30px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 15px;
+            background: root.tone.with-alpha(0.16);
+            Image {
+                width: 16px;
+                height: 16px;
+                source: root.icon;
+                colorize: root.tone;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                color: root.danger ? root.tone : Theme.text;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.not-allowed;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A small uppercase title inside a menu.
+component MenuTitle inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 12px;
+    height: 30px;
+    Text {
+        text: root.text;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 1.1px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+}
+
+// The primary action, split: the big slash (INSTALL, INSTALLING n %, PLAY or
+// STOP) and, attached to it, a chevron opening the game's other actions.
+component PrimarySplit inherits Rectangle {
+    // "install", "installing", "play", "stop".
+    in property <string> action;
+    in property <bool> enabled;
+    in property <bool> menu-open;
+    in property <float> progress: -1;
+    in property <string> progress-label: "INSTALLING";
+    callback primary();
+    callback menu();
+    width: main.width + 3px + more.width;
+    height: 56px;
+    main := SlashButton {
+        x: 0;
+        kind: root.action == "stop" ? ButtonKind.stop : ButtonKind.play;
+        text: root.action == "install" ? "INSTALL"
+            : root.action == "installing" ? root.progress-label + (root.progress >= 0 ? " \{round(root.progress * 100)} %" : "…")
+            : root.action == "stop" ? "STOP" : "PLAY";
+        icon: root.action == "install" ? @image-url("../assets/icons/cloud-down.svg")
+            : root.action == "play" ? @image-url("../assets/icons/play.svg")
+            : @image-url("../assets/icons/stop.svg");
+        icon-size: root.action == "play" || root.action == "install" ? 18px : 16px;
+        // The fill shows the progress; the stop square says a click cancels.
+        progress: root.action == "installing" ? max(0, root.progress) : -1;
+        pad-right: 26px;
+        enabled: root.enabled;
+        clicked => {
+            root.primary();
+        }
+    }
+
+    more := SlashButton {
+        x: main.width + 3px;
+        kind: main.kind;
+        has-icon: false;
+        chevron: true;
+        chevron-open: root.menu-open;
+        pad-left: 14px;
+        pad-right: 18px;
+        clicked => {
+            root.menu();
+        }
+    }
+}
+
+// About and the screenshots.
+component AboutColumn inherits VerticalLayout {
+    in property <length> column-width;
+    spacing: 32px;
+    alignment: start;
+
+    VerticalLayout {
+        spacing: 10px;
+        Heading {
+            text: "About";
+        }
+
+        Text {
+            text: Store.detail.description;
+            font-size: 16px;
+            color: Theme.text-soft;
+            wrap: word-wrap;
+            max-width: 640px;
+        }
+    }
+
+    VerticalLayout {
+        spacing: 12px;
+        Heading {
+            text: "Screenshots";
+        }
+
+        // No screenshots in the example metadata: the design's placeholders.
+        shots := HorizontalLayout {
+            spacing: 16px;
+            property <length> shot-w: (root.column-width - 32px) / 3;
+            for tint[i] in [rgba(23, 51, 111, 0.55), rgba(40, 7, 110, 0.55), rgba(92, 22, 91, 0.55)]: Rectangle {
+                width: shots.shot-w;
+                height: self.width * 9 / 16;
+                border-radius: 6px;
+                background: tint;
+                Text {
+                    text: "Screenshot \{i + 1}";
+                    font-size: 13px;
+                    color: Theme.light ? rgba(255, 255, 255, 0.9) : i == 0 ? #8FA3D1 : i == 1 ? #A99BD6 : #D3A3CF;
+                }
+            }
+        }
+    }
+}
+
+// The details panel.
+component DetailsPanel inherits Panel {
+    fill: Theme.light ? Theme.panel : rgba(8, 12, 36, 0.65);
+    VerticalLayout {
+        padding: 24px;
+        spacing: 18px;
+        alignment: start;
+        Text {
+            text: "DETAILS";
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 1.12px;
+            color: Theme.text-muted;
+        }
+
+        Field {
+            label: "Platform";
+            Text {
+                text: Store.detail.platform;
+                font-size: 15px;
+                color: Theme.text;
+            }
+        }
+
+        if Store.detail.app-id != "": Field {
+            label: "Steam app ID";
+            Text {
+                text: Store.detail.app-id;
+                font-size: 15px;
+                font-family: Theme.mono-font;
+                color: Theme.text;
+            }
+        }
+        // `downloads::status()` for this game's `install` id.
+        if Rt.installable: Field {
+            label: "Install";
+            Text {
+                text: Rt.install-state;
+                font-size: 15px;
+                color: Rt.installed ? Theme.text : Theme.text-mid;
+                wrap: word-wrap;
+            }
+        }
+        Field {
+            label: "Location";
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                // `${storage.NAME}` resolved from `stdgames storage`.
+                Code {
+                    text: Rt.location != "" ? Rt.location : Store.detail.location;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    SlashButton {
+                        kind: ButtonKind.icon;
+                        icon: Store.copied ? @image-url("../assets/icons/check.svg") : @image-url("../assets/icons/copy.svg");
+                        selected: Store.copied;
+                        clicked => {
+                            Store.copy-location();
+                        }
+                    }
+                }
+            }
+        }
+
+        Field {
+            label: "Config";
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                Code {
+                    text: Store.detail.config;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    SlashButton {
+                        kind: ButtonKind.icon;
+                        icon: @image-url("../assets/icons/open.svg");
+                        clicked => {
+                            Store.open-config();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component GamePage inherits Rectangle {
+    // Width of the page column (no padding).
+    in property <length> avail;
+    in property <bool> mode-open;
+    in property <bool> cloud-open;
+    in property <int> force-fav: -1;
+    property <bool> modes-shown: root.mode-open;
+    property <bool> state-here: Rt.run-game == Store.detail.item.id;
+    property <bool> running-here: root.state-here && (Rt.run-state == "launching" || Rt.run-state == "running" || Rt.run-state == "stopping");
+    // Another game runs: one launch at a time.
+    property <bool> busy-elsewhere: !root.state-here && (Rt.run-state == "launching" || Rt.run-state == "running" || Rt.run-state == "stopping");
+    property <bool> cloud-shown: root.cloud-open;
+    in property <bool> more-open;
+    property <bool> more-shown: root.more-open;
+    property <bool> any-menu: root.modes-shown || root.cloud-shown || root.more-shown;
+    // The open game's install or update, running.
+    property <bool> installing-here: Rt.task-state == "running" && Rt.task-game == Store.detail.item.id && (Rt.task-kind == "install" || Rt.task-kind == "update");
+    // On the game server but not installed: INSTALL comes first.
+    property <bool> needs-install: Rt.installable && !Rt.installed;
+    property <string> primary-action: root.running-here ? "stop" : root.installing-here ? "installing" : root.needs-install ? "install" : "play";
+
+    height: layout.preferred-height;
+
+    layout := VerticalLayout {
+        // Hero.
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            Rectangle {
+                height: 420px;
+                border-radius: 10px;
+                clip: true;
+                background: Store.detail.item.tint;
+                if Store.detail.item.has-hero: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: Store.detail.item.hero;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    background: @linear-gradient(0deg, rgba(3, 10, 28, 0.95) 0%, rgba(3, 10, 28, 0.45) 40%, rgba(3, 10, 28, 0) 70%);
+                }
+
+                VerticalLayout {
+                    x: 40px;
+                    width: parent.width - 80px;
+                    padding-bottom: 32px;
+                    spacing: 14px;
+                    alignment: end;
+                    // The game's logo when it has one, else its name.
+                    if Store.detail.item.has-logo: Image {
+                        source: Store.detail.item.logo;
+                        height: 130px;
+                        width: min(460px, self.height * self.source.width / max(1, self.source.height));
+                        image-fit: contain;
+                        horizontal-alignment: left;
+                    }
+                    if !Store.detail.item.has-logo: Text {
+                        text: Store.detail.item.name;
+                        font-family: Theme.title-font;
+                        font-size: 96px;
+                        letter-spacing: 1.92px;
+                        color: white;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        // Over the hero image: the dark theme's colors in both themes.
+                        for tag in Store.detail.raw-tags: Tag {
+                            text: tag;
+                            fill: rgba(255, 255, 255, 0.10);
+                            text-color: #E8ECF7;
+                        }
+                        Tag {
+                            text: Store.detail.platform.to-uppercase();
+                            fill: rgba(91, 169, 219, 0.16);
+                            text-color: #BFE0F5;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: rgba(255, 255, 255, 0.06);
+                }
+            }
+        }
+
+        // Actions: a flow layout (Slint has none): each item goes after the
+        // previous one, or starts a new row when it does not fit. The notice
+        // sits right-aligned on the last row when there is room, else on its
+        // own row under the buttons, its text wrapping if it must.
+        HorizontalLayout {
+            padding-left: 56px;
+            padding-right: 56px;
+            padding-top: 24px;
+            padding-bottom: 24px;
+            actions := Rectangle {
+                property <length> W: root.avail - 112px;
+                property <length> gap: 12px;
+                property <length> row-h: 56px;
+                pure function y-of(row: int) -> length {
+                    return row * (self.row-h + self.gap);
+                }
+                // x of each button, 0 when it starts a row; its row.
+                property <length> x2: play.width + self.gap + fav.width <= self.W ? play.width + self.gap : 0;
+                property <int> row2: self.x2 == 0 ? 1 : 0;
+                property <length> x3: self.x2 + fav.width + self.gap + mode.width <= self.W ? self.x2 + fav.width + self.gap : 0;
+                property <int> row3: self.row2 + (self.x3 == 0 ? 1 : 0);
+                property <length> x4: self.x3 + mode.width + self.gap + cloud.width <= self.W ? self.x3 + mode.width + self.gap : 0;
+                property <int> row4: self.row3 + (self.x4 == 0 ? 1 : 0);
+                property <length> end4: self.x4 + cloud.width;
+                // The notice beside the buttons needs its full width plus 24px.
+                property <bool> notice-inline: self.end4 + 24px + notice.natural <= self.W;
+                property <length> notice-w: min(notice.natural, self.W);
+                height: self.notice-inline ? self.y-of(self.row4) + self.row-h : self.y-of(self.row4 + 1) + notice.height;
+
+                play := PrimarySplit {
+                    x: 0;
+                    y: 0;
+                    action: root.primary-action;
+                    progress: Rt.task-progress;
+                    progress-label: Rt.task-kind == "update" ? "UPDATING" : "INSTALLING";
+                    menu-open: root.more-shown;
+                    enabled: root.primary-action == "stop" || root.primary-action == "installing" || (!root.busy-elsewhere && Rt.task-state != "running" && (root.primary-action == "install" || (Rt.binary-found && Store.mode != "")));
+                    primary => {
+                        if root.primary-action == "stop" {
+                            Rt.stop();
+                        } else if root.primary-action == "installing" {
+                            Rt.cancel-task();
+                        } else if root.primary-action == "install" {
+                            Rt.install();
+                        } else {
+                            Rt.play();
+                        }
+                    }
+                    menu => {
+                        root.more-shown = !root.more-shown;
+                        root.modes-shown = false;
+                        root.cloud-shown = false;
+                    }
+                }
+
+                fav := SlashButton {
+                    x: actions.x2;
+                    y: actions.y-of(actions.row2);
+                    kind: ButtonKind.favorite;
+                    text: Store.favorite ? "In favorites" : "Add to favorites";
+                    icon: Store.favorite ? @image-url("../assets/icons/heart-filled.svg") : @image-url("../assets/icons/heart.svg");
+                    icon-size: 18px;
+                    selected: Store.favorite;
+                    height: 56px;
+                    slant: 12px;
+                    pad-left: 22px;
+                    pad-right: 22px;
+                    force: root.force-fav;
+                    clicked => {
+                        Store.toggle-favorite();
+                    }
+                }
+
+                mode := SlashButton {
+                    x: actions.x3;
+                    y: actions.y-of(actions.row3);
+                    prefix: "Mode";
+                    text: Store.mode;
+                    has-icon: false;
+                    chevron: true;
+                    chevron-open: root.modes-shown;
+                    height: 56px;
+                    slant: 12px;
+                    pad-left: 20px;
+                    pad-right: 16px;
+                    clicked => {
+                        root.modes-shown = !root.modes-shown;
+                        root.cloud-shown = false;
+                        root.more-shown = false;
+                    }
+                }
+
+                cloud := SlashButton {
+                    x: actions.x4;
+                    y: actions.y-of(actions.row4);
+                    kind: ButtonKind.steam;
+                    text: "Steam Cloud";
+                    icon: @image-url("../assets/icons/cloud.svg");
+                    chevron: true;
+                    chevron-open: root.cloud-shown;
+                    selected: root.cloud-shown;
+                    height: 56px;
+                    slant: 12px;
+                    pad-left: 20px;
+                    pad-right: 16px;
+                    clicked => {
+                        root.cloud-shown = !root.cloud-shown;
+                        root.modes-shown = false;
+                        root.more-shown = false;
+                    }
+                }
+
+                // The launch's real state (was the design's "not connected").
+                notice := RunNotice {
+                    here: root.state-here;
+                    // On its own row it would show beside an open menu.
+                    opacity: root.any-menu && !actions.notice-inline ? 0 : 1;
+                    animate opacity { duration: 120ms; }
+                    x: actions.notice-inline ? actions.W - actions.notice-w : 0;
+                    y: actions.notice-inline ? actions.y-of(actions.row4) + (actions.row-h - self.height) / 2 : actions.y-of(actions.row4 + 1);
+                    width: actions.notice-w;
+                }
+            }
+        }
+
+        // The open game's current action: cloud sync, install, saves.
+        // (Not while installing: the primary button shows that progress.)
+        if Rt.task-state != "" && Rt.task-game == Store.detail.item.id && !root.installing-here: HorizontalLayout {
+            padding-left: 56px;
+            padding-right: 56px;
+            padding-bottom: 20px;
+            ActivityStrip {
+                // Faded (not removed: the page does not jump) under an open
+                // menu, which is narrower than this full-width strip.
+                opacity: root.any-menu ? 0 : 1;
+                animate opacity { duration: 120ms; }
+            }
+        }
+
+        // About + screenshots | details; stacked when the page is narrow
+        // (the left column would get under 420px beside the 320px panel).
+        if root.avail - 112px - 32px - 320px >= 420px: HorizontalLayout {
+            padding-left: 56px;
+            padding-right: 56px;
+            padding-top: 8px;
+            padding-bottom: 48px;
+            spacing: 32px;
+            AboutColumn {
+                horizontal-stretch: 1;
+                column-width: root.avail - 112px - 32px - 320px;
+            }
+
+            VerticalLayout {
+                width: 320px;
+                spacing: 20px;
+                alignment: start;
+                DetailsPanel { }
+                SavesPanel { }
+            }
+        }
+        if root.avail - 112px - 32px - 320px < 420px: VerticalLayout {
+            padding-left: 56px;
+            padding-right: 56px;
+            padding-top: 8px;
+            padding-bottom: 48px;
+            spacing: 32px;
+            AboutColumn {
+                column-width: root.avail - 112px;
+            }
+
+            DetailsPanel { }
+            SavesPanel { }
+        }
+    }
+
+    if root.modes-shown || root.cloud-shown || root.more-shown: TouchArea {
+        clicked => {
+            root.modes-shown = false;
+            root.cloud-shown = false;
+            root.more-shown = false;
+        }
+    }
+    // The primary button's menu.
+    if root.more-shown: MenuFrame {
+        x: min(play.absolute-position.x - root.absolute-position.x, root.width - self.width - 16px);
+        y: play.absolute-position.y - root.absolute-position.y + 64px;
+        width: 320px;
+        height: more-layout.preferred-height;
+        more-layout := VerticalLayout {
+            padding: 6px;
+            MenuTitle {
+                text: Rt.installable ? (Rt.installed ? "INSTALLED · \{Rt.install-version} · \{Rt.install-size}" : "GAME SERVER") : "GAME";
+            }
+
+            if root.installing-here: ActionItem {
+                title: Rt.task-kind == "update" ? "Cancel update" : "Cancel install";
+                subtitle: "Install picks up where it stopped";
+                icon: @image-url("../assets/icons/stop.svg");
+                clicked => {
+                    root.more-shown = false;
+                    Rt.cancel-task();
+                }
+            }
+            if Rt.installable && !Rt.installed && !root.installing-here: ActionItem {
+                title: "Install";
+                subtitle: "Download from the game server";
+                icon: @image-url("../assets/icons/cloud-down.svg");
+                enabled: Rt.task-state != "running";
+                clicked => {
+                    root.more-shown = false;
+                    Rt.install();
+                }
+            }
+            if Rt.installed: ActionItem {
+                title: "Update";
+                subtitle: "Fetch the game server's latest version";
+                icon: @image-url("../assets/icons/rescan.svg");
+                enabled: Rt.task-state != "running" && !root.running-here;
+                clicked => {
+                    root.more-shown = false;
+                    Rt.update();
+                }
+            }
+            if Rt.installed: ActionItem {
+                title: "Open install folder";
+                subtitle: Rt.install-dir;
+                icon: @image-url("../assets/icons/folder.svg");
+                clicked => {
+                    root.more-shown = false;
+                    Rt.open-install-folder();
+                }
+            }
+            ActionItem {
+                title: "Show launch log";
+                subtitle: Rt.run-game == Store.detail.item.id ? "Last launch of this game" : "Nothing launched yet";
+                icon: @image-url("../assets/icons/log.svg");
+                clicked => {
+                    root.more-shown = false;
+                    Rt.show-log("run");
+                }
+            }
+            if Rt.installed: ActionItem {
+                title: "Uninstall…";
+                subtitle: "Removes \{Rt.install-size} of game files";
+                icon: @image-url("../assets/icons/trash.svg");
+                danger: true;
+                enabled: Rt.task-state != "running" && !root.running-here;
+                clicked => {
+                    root.more-shown = false;
+                    Rt.uninstall-open = true;
+                }
+            }
+            if Rt.profiles.length > 0: Rectangle {
+                height: 9px;
+                Rectangle {
+                    y: 4px;
+                    height: 1px;
+                    x: 8px;
+                    width: parent.width - 16px;
+                    background: Theme.ink.with-alpha(0.10);
+                }
+            }
+            if Rt.profiles.length > 0: MenuTitle {
+                text: "LAUNCH WITH SAVE PROFILE";
+            }
+            for profile in Rt.profiles: MenuItem {
+                text: profile.name;
+                selected: Rt.profile == profile.name;
+                clicked => {
+                    Rt.profile = profile.name;
+                    root.more-shown = false;
+                }
+            }
+        }
+    }
+    if root.modes-shown: ChoiceMenu {
+        x: min(mode.absolute-position.x - root.absolute-position.x, root.width - self.width - 16px);
+        y: mode.absolute-position.y - root.absolute-position.y + 64px;
+        title: "LAUNCH MODE";
+        items: Store.detail.modes;
+        current: Store.mode;
+        picked(item) => {
+            Store.mode = item;
+            root.modes-shown = false;
+        }
+    }
+    if root.cloud-shown: MenuFrame {
+        x: min(cloud.absolute-position.x - root.absolute-position.x, root.width - self.width - 16px);
+        y: cloud.absolute-position.y - root.absolute-position.y + 64px;
+        width: 280px;
+        height: cloud-layout.preferred-height;
+        outline: Theme.steam-outline.with-alpha(0.35);
+        fill: Theme.light ? Theme.menu : rgb(9, 16, 38);
+        cloud-layout := VerticalLayout {
+            padding: 6px;
+            CloudItem {
+                title: "Pull Steam Cloud save";
+                subtitle: Rt.steam-connected ? "Download the save to this PC" : "Log in to Steam in Settings first";
+                icon: @image-url("../assets/icons/cloud-down.svg");
+                enabled: Rt.steam-connected && Rt.task-state != "running";
+                clicked => {
+                    root.cloud-shown = false;
+                    Rt.cloud("pull");
+                }
+            }
+
+            CloudItem {
+                title: "Push Steam Cloud save";
+                subtitle: Rt.steam-connected ? "Upload this PC’s save" : "Log in to Steam in Settings first";
+                icon: @image-url("../assets/icons/cloud-up.svg");
+                enabled: Rt.steam-connected && Rt.task-state != "running";
+                clicked => {
+                    root.cloud-shown = false;
+                    Rt.cloud("push");
+                }
+            }
+        }
+    }
+}

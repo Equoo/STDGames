@@ -1,0 +1,206 @@
+// The art direction's Home mockup: random pick, more picks, favorites.
+
+import { Theme, Rt, Store } from "../theme.slint";
+import { SlashButton, ButtonKind, Panel, Icon, Eyebrow, Heading } from "../widgets.slint";
+import { CardGrid } from "../cards.slint";
+import { Nav } from "../sidebar.slint";
+
+export component HomePage inherits VerticalLayout {
+    in property <length> avail;
+    // Pins a hover state on the PLAY button, for snapshots.
+    in property <int> force-play: -1;
+
+    // RANDOM PICK / Tonight, try this ............ Reshuffle
+    HorizontalLayout {
+        alignment: space-between;
+        VerticalLayout {
+            spacing: 8px;
+            alignment: end;
+            Eyebrow {
+                text: "RANDOM PICK";
+                color: Theme.pink-text;
+            }
+
+            Heading {
+                text: "Tonight, try this";
+            }
+        }
+
+        VerticalLayout {
+            alignment: end;
+            SlashButton {
+                text: "Reshuffle";
+                icon: @image-url("../assets/icons/shuffle.svg");
+                pad-left: 18px;
+                pad-right: 18px;
+                clicked => {
+                    Store.reshuffle();
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 16px;
+    }
+
+    featured := Rectangle {
+        height: 380px;
+        border-radius: 10px;
+        clip: true;
+        background: Store.featured.tint;
+        if Store.featured.has-hero: Image {
+            width: 100%;
+            height: 100%;
+            source: Store.featured.hero;
+            image-fit: cover;
+        }
+        Rectangle {
+            background: @linear-gradient(90deg, rgba(3, 10, 28, 0.92) 0%, rgba(3, 10, 28, 0.55) 45%, rgba(3, 10, 28, 0) 75%);
+        }
+
+        VerticalLayout {
+            x: 40px;
+            width: min(520px, parent.width - 80px);
+            spacing: 18px;
+            alignment: center;
+            Text {
+                text: Store.featured.name;
+                font-family: Theme.title-font;
+                font-size: 88px;
+                letter-spacing: 1.76px;
+                color: white;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: Store.featured.tags;
+                font-size: 12px;
+                font-weight: 600;
+                letter-spacing: 1.2px;
+                // Over the hero image: the dark theme's color in both themes.
+                color: #C9CFE3;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                SlashButton {
+                    kind: ButtonKind.play;
+                    text: "PLAY";
+                    icon: @image-url("../assets/icons/play.svg");
+                    icon-size: 18px;
+                    pad-left: 26px;
+                    pad-right: 32px;
+                    force: root.force-play;
+                    clicked => {
+                        Store.open-game(Store.featured.id);
+                        Rt.play();
+                    }
+                }
+
+                SlashButton {
+                    text: "View page";
+                    has-icon: false;
+                    on-image: true;
+                    height: 56px;
+                    slant: 12px;
+                    pad-left: 22px;
+                    pad-right: 22px;
+                    clicked => {
+                        Store.open-game(Store.featured.id);
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 32px;
+    }
+
+    Heading {
+        text: "More picks";
+    }
+
+    Rectangle {
+        height: 16px;
+    }
+
+    CardGrid {
+        avail: root.avail;
+        items: Store.picks;
+        max-rows: 1;
+    }
+
+    Rectangle {
+        height: 40px;
+    }
+
+    Heading {
+        text: "Favorites";
+    }
+
+    Rectangle {
+        height: 16px;
+    }
+
+    if Store.favorites.length > 0: CardGrid {
+        avail: root.avail;
+        items: Store.favorites;
+    }
+    if Store.favorites.length == 0: Panel {
+        fill: Theme.light ? Theme.panel : rgba(8, 12, 36, 0.55);
+        HorizontalLayout {
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-top: 28px;
+            padding-bottom: 28px;
+            spacing: 24px;
+            Rectangle {
+                width: 56px;
+                height: 56px;
+                border-radius: 28px;
+                background: rgba(211, 80, 120, 0.18);
+                Icon {
+                    source: @image-url("../assets/icons/heart.svg");
+                    size: 24px;
+                    colorize: Theme.pink-text;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text {
+                    text: "No favorites yet";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+
+                Text {
+                    text: "Mark games with ♥ on their page to find them here.";
+                    font-size: 14px;
+                    color: Theme.text-mid;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                SlashButton {
+                    text: "Browse library";
+                    icon: @image-url("../assets/icons/grid.svg");
+                    pad-left: 18px;
+                    pad-right: 18px;
+                    clicked => {
+                        Nav.page = 1;
+                        Nav.scroll-y = 0;
+                    }
+                }
+            }
+        }
+    }
+}

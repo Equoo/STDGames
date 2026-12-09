@@ -21,6 +21,7 @@ members = [
 	"crates/stdg-download",
 	"crates/stdg-launcher",
 	"crates/stdg-cli",
+	"crates/stdg-poc-slint",
 ]
 
 [workspace.package]
@@ -98,6 +99,14 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The launcher front: release, but a panic in a runtime call unwinds, so the
+# front's `catch_unwind` turns it into an error state instead of closing the
+# app. Build `stdgames` with it too, so the front finds it next to itself:
+# `cargo build -p stdg-cli -p stdg-poc-slint --profile gui`.
+[profile.gui]
+inherits = "release"
+panic = "unwind"
 
 [profile.dev.package."*"]
 opt-level = 2

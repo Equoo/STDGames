@@ -1,0 +1,145 @@
+// The art direction's Library mockup: title, sort, tag filters, grid.
+
+import { Theme, Store, Chip } from "../theme.slint";
+import { SlashButton, ButtonKind, Panel, FilterChip } from "../widgets.slint";
+import { CardGrid } from "../cards.slint";
+import { ChoiceMenu } from "../menu.slint";
+
+component ChipRow inherits HorizontalLayout {
+    in property <[Chip]> chips;
+    spacing: 6px;
+    alignment: start;
+    for chip in root.chips: FilterChip {
+        text: chip.label;
+        selected: chip.selected;
+        more: chip.more;
+        clicked => {
+            Store.chip-clicked(chip);
+        }
+    }
+}
+
+export component LibraryPage inherits Rectangle {
+    in property <length> avail;
+    property <bool> sort-open;
+    property <length> chips-avail: root.avail - 40px - 72px - 16px;
+    changed chips-avail => {
+        Store.chips-width(self.chips-avail);
+    }
+    init => {
+        Store.chips-width(self.chips-avail);
+    }
+
+    height: layout.preferred-height;
+
+    layout := VerticalLayout {
+        // LIBRARY  21 games ........................ [sort]
+        HorizontalLayout {
+            spacing: 16px;
+            Text {
+                text: "LIBRARY";
+                font-family: Theme.title-font;
+                font-size: 56px;
+                letter-spacing: 1.68px;
+                color: Theme.text;
+                vertical-alignment: bottom;
+            }
+
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 12px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Store.library-games.length == 1 ? "1 game" : "\{Store.library-games.length} games";
+                    font-size: 14px;
+                    color: Theme.text-muted;
+                }
+            }
+
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 4px;
+                sort := SlashButton {
+                    text: Store.sort-descending ? "Name Z → A" : "Name A → Z";
+                    icon: @image-url("../assets/icons/sort.svg");
+                    pad-left: 16px;
+                    pad-right: 16px;
+                    chevron: true;
+                    chevron-open: root.sort-open;
+                    clicked => {
+                        root.sort-open = !root.sort-open;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 24px;
+        }
+
+        Panel {
+            fill: Theme.light ? Theme.panel : rgba(8, 12, 36, 0.55);
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 16px;
+                padding-bottom: 16px;
+                spacing: 16px;
+                VerticalLayout {
+                    padding-top: 10px;
+                    width: 72px;
+                    alignment: start;
+                    Text {
+                        text: "TAGS";
+                        font-size: 11px;
+                        font-weight: 600;
+                        letter-spacing: 1.1px;
+                        color: Theme.text-muted;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+                    ChipRow {
+                        chips: Store.chips-0;
+                    }
+
+                    if Store.chips-1.length > 0: ChipRow {
+                        chips: Store.chips-1;
+                    }
+                    if Store.chips-2.length > 0: ChipRow {
+                        chips: Store.chips-2;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 40px;
+        }
+
+        CardGrid {
+            avail: root.avail;
+            items: Store.library-games;
+            col-gap: 20px;
+            row-gap: 28px;
+        }
+    }
+
+    // Click outside closes the menu.
+    if root.sort-open: TouchArea {
+        clicked => {
+            root.sort-open = false;
+        }
+    }
+    if root.sort-open: ChoiceMenu {
+        x: root.width - self.width;
+        y: sort.absolute-position.y - root.absolute-position.y + sort.height + 8px;
+        items: ["Name A → Z", "Name Z → A"];
+        current: Store.sort-descending ? "Name Z → A" : "Name A → Z";
+        picked(item) => {
+            Store.set-sort(item == "Name Z → A");
+            root.sort-open = false;
+        }
+    }
+}

@@ -1,0 +1,97 @@
+// The page background: three blurred blobs over the base color, as the
+// sprites `src/background.rs` draws (white, alpha = coverage), stretched,
+// placed and colorized here. Going to or from the game page moves the blobs
+// (the blue/pink spot at the top-left comes down behind the hero), animated:
+// the GPU only re-composites three images, nothing is repainted on the CPU.
+
+import { Theme } from "theme.slint";
+
+// Pages switch at once; the background follows in this time, and a theme
+// switch fades the old window out in it too (the contrast sampler's trailing
+// sample, `SETTLE_TICKS` in `src/main.rs`, comes after both).
+export global BackdropMetrics {
+    out property <duration> duration: 450ms;
+}
+
+component Blob inherits Image {
+    // The ellipse, in window coordinates.
+    in property <length> left;
+    in property <length> top;
+    in property <length> blob-width;
+    in property <length> blob-height;
+    // The ellipse the sprite was drawn for (`background::SIZES`).
+    in property <length> sprite-width;
+    in property <length> sprite-height;
+    in property <color> color;
+    // `background::MARGIN`: the blur drawn around the ellipse.
+    property <length> margin: 390px;
+    property <float> sx: self.blob-width / self.sprite-width;
+    property <float> sy: self.blob-height / self.sprite-height;
+    x: self.left - self.margin * self.sx;
+    y: self.top - self.margin * self.sy;
+    width: self.blob-width + 2 * self.margin * self.sx;
+    height: self.blob-height + 2 * self.margin * self.sy;
+    image-fit: fill;
+    colorize: self.color;
+}
+
+export component Backdrop inherits Rectangle {
+    in property <image> sprite-0;
+    in property <image> sprite-1;
+    in property <image> sprite-2;
+    // 0 on the other pages, 1 on the game page; 0 dark, 1 light.
+    in property <bool> game;
+    property <float> g: root.game ? 1 : 0;
+    animate g { duration: BackdropMetrics.duration; easing: ease-in-out; }
+    // Not animated: a theme switch fades the whole window instead
+    // (`start-theme-fade` in `app.slint`), the blobs included.
+    property <float> l: Theme.light ? 1 : 0;
+    pure function mix(page: length, game: length) -> length {
+        return page + (game - page) * root.g;
+    }
+
+    // `#030A1C`, light `#F0ECF8`.
+    background: #F0ECF8.mix(#030A1C, root.l);
+    clip: true;
+
+    // Top-left: blue (pink in light), from the corner down behind the hero.
+    Blob {
+        source: root.sprite-0;
+        sprite-width: 820px;
+        sprite-height: 620px;
+        left: -200px;
+        top: root.mix(-180px, 380px);
+        blob-width: root.mix(820px, 760px);
+        blob-height: root.mix(620px, 560px);
+        color: rgb(250, 175, 195).mix(#17336F, root.l);
+        // Light: +0.15, as the v2 light palette reads on white.
+        opacity: 0.55 + 0.15 * root.l;
+    }
+
+    // Right: purple (lavender in light).
+    Blob {
+        source: root.sprite-1;
+        sprite-width: 760px;
+        sprite-height: 580px;
+        left: root.width + root.mix(200px - 760px, 160px - 720px);
+        top: root.mix(0.38 * root.height, 520px);
+        blob-width: root.mix(760px, 720px);
+        blob-height: root.mix(580px, 520px);
+        color: rgb(185, 155, 240).mix(#5C165B, root.l);
+        opacity: 0.7 + 0.05 * root.g + 0.15 * root.l;
+    }
+
+    // Bottom: violet (sky blue in light).
+    Blob {
+        source: root.sprite-2;
+        sprite-width: 880px;
+        sprite-height: 480px;
+        left: root.width * (0.32 + (0.30 - 0.32) * root.g);
+        top: root.height + root.mix(260px - 480px, 260px - 460px);
+        blob-width: root.mix(880px, 820px);
+        blob-height: root.mix(480px, 460px);
+        color: rgb(155, 205, 245).mix(#28076E, root.l);
+        // 0.8, light 0.9 (0.95 capped).
+        opacity: 0.8 + 0.1 * root.l;
+    }
+}

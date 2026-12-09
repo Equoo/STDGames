@@ -1,0 +1,82 @@
+// The launch animation (the art direction's Main mockup, 1280×720 design pixels),
+// shown in an 800×450 undecorated, transparent window with 22px corners.
+// `t` is the progress (0..1 over 5 s), driven from Rust.
+
+import { LogoBuild, Keys } from "logo.slint";
+
+export component SplashWindow inherits Window {
+    in property <float> t;
+    callback skip();
+
+    // Fixed size: min = max, so the window is not resizable and tiling
+    // compositors (Hyprland) float it.
+    width: 800px;
+    height: 450px;
+    no-frame: true;
+    background: transparent;
+    title: "STD Games";
+
+    // Design pixels → logical pixels (800 / 1280 = 450 / 720).
+    property <float> k: root.width / 1280px;
+    property <float> zoom: 1 + 0.06 * Keys.ramp(root.t, 0.86, 0.95);
+    property <float> fade: 1 - Keys.ramp(root.t, 0.86, 0.95);
+
+    // The window is transparent: this rounded clip makes its corners.
+    Rectangle {
+        border-radius: 22px;
+        clip: true;
+
+        Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("assets/splash/backdrop.png");
+            image-fit: cover;
+        }
+
+        // Pink and violet radial glow behind the mark.
+        Image {
+            property <float> s: Keys.glow-scale(root.t);
+            x: (640 - 300 * self.s) * root.k * 1px;
+            y: (340 - 230 * self.s) * root.k * 1px;
+            width: 600 * self.s * root.k * 1px;
+            height: 460 * self.s * root.k * 1px;
+            source: @image-url("assets/splash/glow.png");
+            image-fit: ImageFit.fill;
+            opacity: Keys.glow-opacity(root.t);
+        }
+
+        // The logo box.
+        LogoBuild {
+            x: 352 * root.k * 1px;
+            y: 186 * root.k * 1px;
+            k: root.k;
+            t: root.t;
+            zoom: root.zoom;
+            fade: root.fade;
+        }
+
+        // Loading bar.
+        Rectangle {
+            x: 520 * root.k * 1px;
+            y: 566 * root.k * 1px;
+            width: 240 * root.k * 1px;
+            height: 3 * root.k * 1px;
+            border-radius: 2 * root.k * 1px;
+            clip: true;
+            background: rgba(255, 255, 255, 0.10);
+            opacity: Keys.ramp(root.t, 0.46, 0.50) - Keys.ramp(root.t, 0.84, 0.90);
+            Rectangle {
+                x: 0;
+                width: parent.width * Keys.load(root.t);
+                background: @linear-gradient(90deg, #5BA9DB 0%, #3722CD 50%, #D35078 100%);
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.skip();
+            }
+        }
+    }
+}

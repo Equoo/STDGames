@@ -1,0 +1,578 @@
+// The runtime's UI pieces: launch notice, action strip, log viewer, Steam
+// login and token dialogs, save profiles and install panels.
+
+import { Theme, Store, Rt, LogLine, Profile } from "theme.slint";
+import { SlashButton, ButtonKind, Panel, Eyebrow, Slash, Icon, CutCorner } from "widgets.slint";
+
+// A one-line text field on a slash, pink when focused.
+export component InputBox inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> secret;
+    in-out property <string> text;
+    callback accepted();
+    height: 44px;
+    Slash {
+        slant: 10px;
+        fill: input.has-focus ? rgba(211, 80, 120, 0.08) : Theme.ink.with-alpha(0.05);
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: parent.width - 10px;
+        x: 0;
+        background: input.has-focus ? Theme.pink : Theme.ink.with-alpha(0.16);
+    }
+
+    input := TextInput {
+        x: 16px;
+        width: parent.width - 32px;
+        text <=> root.text;
+        input-type: root.secret ? InputType.password : InputType.text;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => {
+            root.accepted();
+        }
+    }
+
+    if root.text == "": Text {
+        x: 16px;
+        text: root.placeholder;
+        color: Theme.text-muted;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+// The state of the launch, where the design had "not connected".
+export component RunNotice inherits Rectangle {
+    in property <bool> here;
+    // "idle" (nothing for this game), "launching", "running", "stopping", "error".
+    property <string> run: root.here ? Rt.run-state : "idle";
+    // The open game's install, update or uninstall, while it runs and after.
+    property <bool> task-here: Rt.task-game == Store.detail.item.id && (Rt.task-kind == "install" || Rt.task-kind == "update" || Rt.task-kind == "uninstall");
+    property <string> task: root.task-here ? Rt.task-state : "";
+    property <string> verb: Rt.task-kind == "update" ? "Updating" : Rt.task-kind == "uninstall" ? "Uninstalling" : "Installing";
+    // One state for the dot and colors: a launch first, then the task.
+    property <string> state: root.run == "launching" || root.run == "running" || root.run == "stopping" ? root.run
+        : root.task == "running" ? "working"
+        : root.task == "error" ? "error"
+        : root.task == "cancelled" ? "idle"
+        : root.run;
+    property <string> label: !Rt.binary-found ? "stdgames not found: \{Rt.binary}"
+        : root.run == "launching" ? "Launching…"
+        : root.run == "running" ? "Running"
+        : root.run == "stopping" ? "Stopping… (click STOP again to kill)"
+        : root.task == "running" ? (Rt.task-progress >= 0 ? root.verb + " · \{round(Rt.task-progress * 100)} %" + (Rt.task-amounts != "" ? " · " + Rt.task-amounts : "") : root.verb + "…")
+        : root.task == "error" ? root.verb + " failed · see Log"
+        : root.task == "cancelled" ? (Rt.task-kind == "update" ? "Update cancelled · UPDATE resumes where it stopped" : "Install cancelled · INSTALL resumes where it stopped")
+        : root.run == "error" ? "Failed: \{Rt.run-message}"
+        : root.here && Rt.run-message != "" ? Rt.run-message
+        : Rt.installable && !Rt.installed ? "Not installed · INSTALL downloads it from the game server"
+        : "Ready · mode \{Store.mode}" + (Rt.profile != "" ? " · profile \{Rt.profile}" : "");
+    property <color> tone: !Rt.binary-found || root.state == "error" ? #F05A6E
+        : root.state == "running" ? #4ADE80
+        : root.state == "idle" ? Theme.text-muted : #F2B544;
+    out property <length> natural: row.preferred-width;
+    height: max(34px, label.preferred-height + 16px);
+    Slash {
+        slant: 10px;
+        fill: root.tone.with-alpha(Theme.light ? 0.2 : 0.12);
+    }
+
+    row := HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 10px;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.tone;
+        }
+
+        label := Text {
+            text: root.label;
+            font-size: 13px;
+            color: root.state == "error" || !Rt.binary-found ? (Theme.light ? #A0182E : #FFB3BD) : root.state == "running" ? Theme.ok-text : root.state == "idle" ? Theme.text-mid : Theme.warn-text;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if (root.task-here && root.task != "") || (root.here && (Rt.run-state != "idle" || Rt.run-message != "")): Text {
+            text: "Log";
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.link;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            // The task's log while it is the news, else the launch's.
+            Rt.show-log(root.task-here && root.task != "" && root.run != "running" && root.run != "launching" && root.run != "stopping" ? "task" : "run");
+        }
+    }
+}
+
+// The open game's current action (cloud, install, saves): label, progress, log.
+export component ActivityStrip inherits Rectangle {
+    property <color> tone: Rt.task-state == "error" ? #F05A6E : Rt.task-state == "ok" ? #4ADE80 : Rt.task-state == "cancelled" ? Theme.text-muted : #5BA9DB;
+    visible: Rt.task-state != "" && Rt.task-game == Store.detail.item.id;
+    height: self.visible ? 40px : 0;
+    Rectangle {
+        border-radius: 4px;
+        background: root.tone.with-alpha(Theme.light ? 0.16 : 0.10);
+        clip: true;
+        if Rt.task-progress >= 0: Rectangle {
+            x: 0;
+            width: parent.width * Rt.task-progress;
+            background: root.tone.with-alpha(0.22);
+            animate width { duration: 200ms; }
+        }
+        Rectangle {
+            x: 0;
+            width: 3px;
+            background: root.tone;
+        }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            Text {
+                text: Rt.task-label + (Rt.task-progress >= 0 ? "  \{round(Rt.task-progress * 100)}%" : "");
+                font-size: 13px;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: "Log";
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.link;
+                vertical-alignment: center;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Rt.show-log("task");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A dimmed backdrop and a centered cut-corner panel.
+component Modal inherits Rectangle {
+    in property <length> panel-width: 460px;
+    in property <length> panel-height: 300px;
+    callback dismissed();
+    background: rgba(0, 0, 0, 0.45);
+    TouchArea {
+        clicked => {
+            root.dismissed();
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - root.panel-width) / 2;
+        y: (parent.height - root.panel-height) / 2;
+        width: root.panel-width;
+        height: root.panel-height;
+        // Swallows clicks so they do not dismiss.
+        TouchArea { }
+        Panel {
+            // Opaque: nothing of the page shows through the text.
+            fill: Theme.menu.with-alpha(1);
+            @children
+        }
+    }
+}
+
+export component LogOverlay inherits Modal {
+    panel-width: min(900px, root.width - 80px);
+    panel-height: min(560px, root.height - 120px);
+    dismissed => {
+        Rt.log-open = false;
+    }
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            Eyebrow {
+                text: Rt.log-title.to-uppercase();
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+
+            SlashButton {
+                text: "Close";
+                has-icon: false;
+                clicked => {
+                    Rt.log-open = false;
+                }
+            }
+        }
+
+        Rectangle {
+            background: Theme.ink.with-alpha(0.05);
+            border-radius: 4px;
+            clip: true;
+            flick := Flickable {
+                content-height: lines.preferred-height;
+                // Follows the end, as a terminal does.
+                content-y: min(0, self.height - lines.preferred-height);
+                lines := VerticalLayout {
+                    padding: 12px;
+                    spacing: 2px;
+                    alignment: start;
+                    for line in Rt.log: Text {
+                        text: line.text;
+                        font-family: Theme.mono-font;
+                        font-size: 12px;
+                        color: line.err ? (Theme.light ? #A0182E : #FF9DAA) : Theme.text-soft;
+                        wrap: char-wrap;
+                    }
+                    if Rt.log.length == 0: Text {
+                        text: "Nothing yet.";
+                        color: Theme.text-muted;
+                        font-size: 13px;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Steam login (`steam::begin_login`): account and password, then Steam Guard if asked.
+export component LoginDialog inherits Modal {
+    property <string> account;
+    property <string> password;
+    property <string> code;
+    property <bool> busy: Rt.login-phase == "working" || Rt.login-phase == "approve";
+    panel-width: 460px;
+    panel-height: layout.preferred-height;
+    dismissed => {
+        if !root.busy {
+            Rt.close-login();
+        }
+    }
+    layout := VerticalLayout {
+        padding: 28px;
+        spacing: 14px;
+        Eyebrow {
+            text: "STEAM";
+        }
+
+        Text {
+            text: Rt.login-phase == "guard" ? "Steam Guard" : "Connect your Steam account";
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+
+        Text {
+            text: "For Steam Cloud saves. The password goes straight to Steam and is not kept: only Steam's refresh token is.";
+            font-size: 13px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+
+        if Rt.login-phase != "guard" && Rt.login-phase != "approve": VerticalLayout {
+            spacing: 10px;
+            InputBox {
+                placeholder: "Account name";
+                text <=> root.account;
+            }
+
+            InputBox {
+                placeholder: "Password";
+                secret: true;
+                text <=> root.password;
+                accepted => {
+                    Rt.login(root.account, root.password);
+                }
+            }
+        }
+        if Rt.login-phase == "guard": InputBox {
+            placeholder: "Code";
+            text <=> root.code;
+            accepted => {
+                Rt.guard(root.code);
+            }
+        }
+        if Rt.login-message != "": Text {
+            text: Rt.login-message;
+            font-size: 13px;
+            color: Rt.login-phase == "error" ? (Theme.light ? #A0182E : #FFB3BD) : Theme.text-mid;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            SlashButton {
+                text: "Cancel";
+                has-icon: false;
+                clicked => {
+                    Rt.close-login();
+                }
+            }
+
+            SlashButton {
+                kind: ButtonKind.steam;
+                text: Rt.login-phase == "guard" ? "Submit code" : root.busy ? "Connecting…" : "Connect";
+                icon: @image-url("assets/icons/link.svg");
+                enabled: !root.busy;
+                clicked => {
+                    if Rt.login-phase == "guard" {
+                        Rt.guard(root.code);
+                    } else {
+                        Rt.login(root.account, root.password);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// `stdgames download token`.
+export component TokenDialog inherits Modal {
+    property <string> token;
+    panel-width: 460px;
+    panel-height: layout.preferred-height;
+    dismissed => {
+        Rt.close-token();
+    }
+    layout := VerticalLayout {
+        padding: 28px;
+        spacing: 14px;
+        Eyebrow {
+            text: "GAME SERVER";
+        }
+
+        Text {
+            text: "Download token";
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+
+        InputBox {
+            placeholder: "Token";
+            secret: true;
+            text <=> root.token;
+            accepted => {
+                Rt.save-token(root.token);
+            }
+        }
+
+        if Rt.token-message != "": Text {
+            text: Rt.token-message;
+            font-size: 13px;
+            color: Rt.token-phase == "error" ? (Theme.light ? #A0182E : #FFB3BD) : Theme.text-mid;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            SlashButton {
+                text: "Cancel";
+                has-icon: false;
+                clicked => {
+                    Rt.close-token();
+                }
+            }
+
+            SlashButton {
+                kind: ButtonKind.secondary;
+                text: Rt.token-phase == "working" ? "Saving…" : "Save token";
+                has-icon: false;
+                enabled: Rt.token-phase != "working";
+                clicked => {
+                    Rt.save-token(root.token);
+                }
+            }
+        }
+    }
+}
+
+component ProfileRow inherits Rectangle {
+    in property <Profile> profile;
+    property <bool> selected: Rt.profile == root.profile.name;
+    height: 40px;
+    border-radius: 4px;
+    background: root.selected ? rgba(211, 80, 120, 0.14) : touch.has-hover ? Theme.ink.with-alpha(0.06) : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Rt.profile = root.profile.name;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 8px;
+        Text {
+            text: root.profile.name;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.selected ? Theme.pink-text : Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        if root.profile.current: Text {
+            text: "current";
+            font-size: 11px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.profile.size;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        if !root.profile.current: VerticalLayout {
+            alignment: center;
+            SlashButton {
+                text: "Use";
+                has-icon: false;
+                height: 30px;
+                pad-left: 12px;
+                pad-right: 12px;
+                enabled: Rt.task-state != "running";
+                clicked => {
+                    Rt.use-profile(root.profile.name);
+                }
+            }
+        }
+    }
+}
+
+// `stdgames saves list|new|use`: the selected profile is the one PLAY uses.
+export component SavesPanel inherits Panel {
+    property <string> new-name;
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        alignment: start;
+        Text {
+            text: "SAVE PROFILES";
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 1.12px;
+            color: Theme.text-muted;
+        }
+
+        for profile in Rt.profiles: ProfileRow {
+            profile: profile;
+        }
+        if Rt.profiles-message != "": Text {
+            text: Rt.profiles-message;
+            font-size: 13px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        InputBox {
+            placeholder: "New profile name";
+            text <=> root.new-name;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            SlashButton {
+                text: "New empty";
+                has-icon: false;
+                height: 36px;
+                pad-left: 14px;
+                pad-right: 14px;
+                enabled: Rt.task-state != "running";
+                clicked => {
+                    Rt.new-profile(root.new-name, false);
+                    root.new-name = "";
+                }
+            }
+
+            SlashButton {
+                text: Rt.profile != "" ? "Copy of \{Rt.profile}" : "Copy";
+                has-icon: false;
+                height: 36px;
+                pad-left: 14px;
+                pad-right: 14px;
+                enabled: Rt.task-state != "running" && Rt.profile != "";
+                clicked => {
+                    Rt.new-profile(root.new-name, true);
+                    root.new-name = "";
+                }
+            }
+        }
+    }
+}
+
+// Confirms `stdgames uninstall --game`.
+export component UninstallDialog inherits Modal {
+    panel-width: 460px;
+    panel-height: layout.preferred-height;
+    dismissed => {
+        Rt.uninstall-open = false;
+    }
+    layout := VerticalLayout {
+        padding: 28px;
+        spacing: 14px;
+        Eyebrow {
+            text: "UNINSTALL";
+        }
+
+        Text {
+            text: "Uninstall \{Store.detail.item.name}?";
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: "Removes the installed files (\{Rt.install-version}, \{Rt.install-size}) from \{Rt.install-dir}. Installing it again downloads them from the game server.";
+            font-size: 13px;
+            color: Theme.text-mid;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            SlashButton {
+                text: "Keep it";
+                has-icon: false;
+                clicked => {
+                    Rt.uninstall-open = false;
+                }
+            }
+
+            SlashButton {
+                kind: ButtonKind.play;
+                text: "UNINSTALL";
+                icon: @image-url("assets/icons/trash.svg");
+                clicked => {
+                    Rt.uninstall-open = false;
+                    Rt.uninstall();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,264 @@
+// Colors, fonts and shared data of the art direction's v2 mockups, dark and light.
+
+import "assets/BebasNeue-Regular.ttf";
+import "assets/JetBrainsMono.ttf";
+import "assets/Inter-Regular.ttf";
+import "assets/Inter-Bold.ttf";
+
+export global Theme {
+    // Light theme, switched live from Settings.
+    in-out property <bool> light;
+    // The color translucent overlays are made of: white on dark, ink on light.
+    out property <color> ink: root.light ? #2D1B4E : #FFFFFF;
+    // Hover / active text, one step above `text`.
+    out property <color> strong: root.light ? #1A0F33 : #FFFFFF;
+    out property <color> bg: root.light ? #F0ECF8 : #030A1C;
+    out property <color> text: root.light ? #2D1B4E : #E8ECF7;
+    out property <color> text-soft: root.light ? #3B2A5C : #C9CFE3;
+    out property <color> text-mid: root.light ? #4F4268 : #B9C0D8;
+    out property <color> text-muted: root.light ? #6E6388 : #8A93B5;
+    out property <color> text-disabled: root.light ? #A69DBA : #5E6685;
+    // Unselected nav tabs: readable, a step under the active one.
+    out property <color> nav-idle: root.light ? #4F4268 : #B3BBD6;
+    out property <color> pink: #D35078;
+    out property <color> pink-text: root.light ? #B3305F : #F08AAE;
+    out property <color> pink-light: root.light ? #8E1F4A : #FFB3CB;
+    out property <color> play: #C2416A;
+    out property <color> play-pressed: #A8325A;
+    out property <color> link: root.light ? #2B6A9E : #8FC3E8;
+    out property <color> steam: root.light ? #D3E4F2 : #1B3150;
+    out property <color> steam-hover: root.light ? #BDD6EC : #25446E;
+    out property <color> steam-pressed: root.light ? #A9C9E5 : #132136;
+    out property <color> steam-text: root.light ? #1B3150 : #CFE6F7;
+    out property <color> steam-open-text: root.light ? #1C5A8A : #8CCBF0;
+    out property <color> steam-outline: root.light ? #3F8DC4 : #66B8E8;
+    // Panels and cards: deep navy glass on dark, milky glass on light.
+    out property <color> surface: root.light ? #FFFFFF : rgb(8, 12, 36);
+    out property <color> panel: root.light ? rgba(255, 255, 255, 0.55) : rgba(8, 12, 36, 0.6);
+    out property <color> card: root.light ? rgba(255, 255, 255, 0.62) : rgba(8, 12, 36, 0.7);
+    out property <color> card-hover: root.light ? rgba(255, 255, 255, 0.9) : rgba(24, 32, 78, 0.9);
+    // Opaque: nothing of the page may show through an open menu.
+    out property <color> menu: root.light ? rgb(250, 246, 255) : rgb(9, 14, 40);
+    out property <color> chip-selected: root.light ? #F5CFDD : #5C165B;
+    out property <color> warn-fill: root.light ? rgba(242, 181, 68, 0.22) : rgba(242, 181, 68, 0.12);
+    out property <color> warn-text: root.light ? #7A4E00 : #F5D49A;
+    out property <color> ok-fill: root.light ? rgba(74, 222, 128, 0.22) : rgba(74, 222, 128, 0.12);
+    out property <color> ok-text: root.light ? #17603A : #A7F0C2;
+    out property <color> accent-soft: root.light ? rgba(55, 34, 205, 0.14) : rgba(55, 34, 205, 0.35);
+    out property <color> accent-icon: root.light ? #3722CD : #C9C2FF;
+    // The splash loading bar.
+    out property <brush> bar-h: @linear-gradient(90deg, #5BA9DB 0%, #3722CD 50%, #D35078 100%);
+    out property <brush> bar-v: @linear-gradient(180deg, #5BA9DB 0%, #3722CD 50%, #D35078 100%);
+
+    out property <string> title-font: "Bebas Neue";
+    out property <string> mono-font: "JetBrains Mono";
+}
+
+export struct GameItem {
+    id: string,
+    name: string,
+    initials: string,
+    // Uppercased, " · " separated.
+    tags: string,
+    tint: color,
+    art: image,
+    has-art: bool,
+    hero: image,
+    has-hero: bool,
+    logo: image,
+    has-logo: bool,
+}
+
+export struct GameDetail {
+    item: GameItem,
+    description: string,
+    raw-tags: [string],
+    platform: string,
+    app-id: string,
+    location: string,
+    config: string,
+    // Enabled modes only.
+    modes: [string],
+    // `install = { game = ... }`: the game server's id, "" when none.
+    install-id: string,
+}
+
+export struct Chip {
+    label: string,
+    selected: bool,
+    // The "+N more" / "Show less" toggle.
+    more: bool,
+}
+
+// Everything the Rust side feeds and listens to.
+export global Store {
+    in property <[GameItem]> sidebar-games;
+    in property <int> game-count;
+    in property <[GameItem]> library-games;
+    in property <[GameItem]> picks;
+    in property <[GameItem]> favorites;
+    in property <GameItem> featured;
+    in property <GameDetail> detail;
+    // Tag chips, wrapped by Rust into rows (Slint has no wrapping layout).
+    in property <[Chip]> chips-0;
+    in property <[Chip]> chips-1;
+    in property <[Chip]> chips-2;
+    in property <bool> sort-descending;
+    in property <string> library-dir;
+    in-out property <string> mode: "default";
+    in property <bool> favorite;
+    in-out property <bool> running;
+    in-out property <string> running-id;
+    in-out property <bool> copied;
+
+    callback open-game(string);
+    callback search(string);
+    callback set-sort(bool);
+    callback chip-clicked(Chip);
+    callback reshuffle();
+    callback toggle-favorite();
+    callback copy-location();
+    callback open-config();
+    callback open-folder();
+    callback rescan();
+    // The library's tag panel changed width: chips must wrap again.
+    callback chips-width(length);
+    // Theme cards: the choice is kept in gui.toml.
+    callback set-theme(bool);
+    callback open-url(string);
+}
+
+// One line of a command's output.
+export struct LogLine {
+    text: string,
+    err: bool,
+}
+
+// A save profile of the open game (`saves::list`).
+export struct Profile {
+    name: string,
+    size: string,
+    current: bool,
+}
+
+// A client (`clients::status`).
+export struct ClientRow {
+    id: string,
+    state: string,
+    running: bool,
+    // Started outside stdgames: stopping it is not ours to do.
+    outside: bool,
+}
+
+// An installed or downloadable game (`downloads::status` / `list`).
+export struct DownloadRow {
+    game: string,
+    version: string,
+    size: string,
+    note: string,
+}
+
+// A storage location (`storage::report`).
+export struct StorageRow {
+    name: string,
+    path: string,
+    size: string,
+    usable: bool,
+}
+
+// The runtime: the stdg-launcher API, and `stdgames run` subprocesses for launches.
+export global Rt {
+    // The binary used, and whether it exists.
+    in property <string> binary;
+    in property <bool> binary-found;
+
+    // Launch: "idle", "launching", "running", "stopping", "error".
+    in property <string> run-state: "idle";
+    // The game the state is about.
+    in property <string> run-game;
+    // Last error line, or the exit summary.
+    in property <string> run-message;
+
+    // One action on the open game at a time (cloud, install, saves):
+    // "" none, "running", "ok", "error", "cancelled".
+    in property <string> task-state;
+    in property <string> task-game;
+    in property <string> task-label;
+    // 0..1, or -1 when unknown.
+    in property <float> task-progress: -1;
+    // The command's verb: "install", "update", "uninstall", "steam", "saves".
+    in property <string> task-kind;
+    // The amounts of the last progress line: "2.0 GB of 3.6 GB".
+    in property <string> task-amounts;
+
+    // The log viewer.
+    in-out property <bool> log-open;
+    in property <string> log-title;
+    in property <[LogLine]> log;
+
+    // Steam login (`steam::account`).
+    in property <bool> steam-connected;
+    in property <string> steam-account;
+    in-out property <bool> login-open;
+    // "form", "working", "guard", "approve", "error".
+    in property <string> login-phase: "form";
+    in property <string> login-message;
+
+    // Game server download token.
+    in-out property <bool> token-open;
+    // "form", "working", "error".
+    in property <string> token-phase: "form";
+    in property <string> token-message;
+
+    // Save profiles of the open game; `profile` is the one PLAY uses.
+    in property <[Profile]> profiles;
+    in-out property <string> profile;
+    in property <string> profiles-message;
+
+    // Install state of the open game.
+    in property <bool> installable;
+    in property <bool> installed;
+    in property <string> install-state;
+    in property <string> install-version;
+    in property <string> install-size;
+    in property <string> install-dir;
+    // The Uninstall confirmation.
+    in-out property <bool> uninstall-open;
+
+    // The open game's location with its storages resolved.
+    in property <string> location;
+
+    // Settings.
+    in property <[ClientRow]> clients;
+    in property <string> clients-message;
+    in property <[DownloadRow]> downloads;
+    in property <[DownloadRow]> server-games;
+    in property <string> downloads-message;
+    in property <[StorageRow]> storages;
+    in property <string> library-dirs;
+
+    callback play();
+    callback stop();
+    // "run" or "task".
+    callback show-log(string);
+    callback login(string, string);
+    callback guard(string);
+    callback close-login();
+    callback logout();
+    // "pull" or "push".
+    callback cloud(string);
+    callback save-token(string);
+    callback close-token();
+    callback refresh-settings();
+    callback check-server();
+    callback install();
+    callback update();
+    callback uninstall();
+    // Stops the running install or update (its cancel flag); Install resumes it.
+    callback cancel-task();
+    callback open-install-folder();
+    callback client-start(string);
+    callback client-stop(string);
+    callback new-profile(string, bool);
+    callback use-profile(string);
+}

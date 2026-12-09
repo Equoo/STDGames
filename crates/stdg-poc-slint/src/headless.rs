@@ -1,0 +1,1852 @@
+//! Renders frames without a display, through Slint's own Skia renderer.
+//!
+//! A minimal Slint platform: a window adapter that owns a `SkiaRenderer`
+//! with no surface, so `Window::take_snapshot` falls back to a CPU raster
+//! surface (same Skia code path as the window, minus the GPU), and a clock
+//! that only moves when told to, to capture animations mid-way.
+
+use std::{cell::Cell, fmt::Write as _, path::Path, rc::Rc, sync::Arc, time::Duration};
+
+use anyhow::Context as _;
+use i_slint_renderer_skia::{SkiaRenderer, SkiaSharedContext};
+use slint::{
+    ComponentHandle as _, LogicalPosition, Model as _, PhysicalSize, Rgba8Pixel, SharedPixelBuffer,
+    platform::{Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent},
+};
+
+use crate::{
+    AppWindow, Chip, Nav, Rt, SplashWindow, Store, Theme, backend, contrast, fake::Fake, state,
+};
+
+thread_local! {
+    static CLOCK: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+type Posted = Box<dyn FnOnce() + Send>;
+
+/// What worker threads posted with `slint::invoke_from_event_loop`, run by
+/// [`advance`] (there is no event loop here).
+static POSTED: std::sync::Mutex<Vec<Posted>> = std::sync::Mutex::new(Vec::new());
+
+struct Proxy;
+
+impl slint::platform::EventLoopProxy for Proxy {
+    fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+        Ok(())
+    }
+
+    fn invoke_from_event_loop(&self, event: Posted) -> Result<(), slint::EventLoopError> {
+        POSTED
+            .lock()
+            .map_err(|_| slint::EventLoopError::EventLoopTerminated)?
+            .push(event);
+        Ok(())
+    }
+}
+
+fn run_posted() {
+    let posted = POSTED
+        .lock()
+        .map(|mut posted| std::mem::take(&mut *posted))
+        .unwrap_or_default();
+    for event in posted {
+        event();
+    }
+}
+
+struct HeadlessWindow {
+    window: slint::Window,
+    renderer: SkiaRenderer,
+    size: Cell<PhysicalSize>,
+}
+
+impl WindowAdapter for HeadlessWindow {
+    fn window(&self) -> &slint::Window {
+        &self.window
+    }
+
+    fn size(&self) -> PhysicalSize {
+        self.size.get()
+    }
+
+    fn renderer(&self) -> &dyn slint::platform::Renderer {
+        &self.renderer
+    }
+
+    fn set_size(&self, size: slint::WindowSize) {
+        self.size.set(size.to_physical(1.0));
+        self.window.dispatch_event(WindowEvent::Resized {
+            size: size.to_logical(1.0),
+        });
+    }
+}
+
+struct HeadlessPlatform;
+
+impl Platform for HeadlessPlatform {
+    // One adapter per window: the main one and the splash.
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(Rc::new_cyclic(|weak: &std::rc::Weak<HeadlessWindow>| {
+            HeadlessWindow {
+                window: slint::Window::new(weak.clone()),
+                renderer: SkiaRenderer::default_software(&SkiaSharedContext::default()),
+                size: Cell::new(PhysicalSize::new(1440, 1080)),
+            }
+        }))
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        CLOCK.with(Cell::get)
+    }
+
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn slint::platform::EventLoopProxy>> {
+        Some(Box::new(Proxy))
+    }
+}
+
+/// Moves the clock and runs what is due: timers, animations.
+fn advance(ms: u64) {
+    run_posted();
+    CLOCK.with(|clock| clock.set(clock.get() + Duration::from_millis(ms)));
+    slint::platform::update_timers_and_animations();
+}
+
+fn pointer(ui: &AppWindow, x: f32, y: f32) {
+    ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+}
+
+fn click(ui: &AppWindow, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    pointer(ui, x, y);
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+fn resize(ui: &AppWindow, width: u32, height: u32) {
+    ui.window().set_size(PhysicalSize::new(width, height));
+    advance(16);
+}
+
+/// The window's pixels, rendered by Skia on the CPU.
+fn snapshot(window: &slint::Window) -> anyhow::Result<SharedPixelBuffer<Rgba8Pixel>> {
+    window
+        .take_snapshot()
+        .map_err(|error| anyhow::anyhow!("take_snapshot: {error}"))
+}
+
+/// Saves a region `(x, y, width, height)` of the window.
+fn save_crop(
+    dir: &Path,
+    name: &str,
+    window: &slint::Window,
+    (x, y, width, height): (u32, u32, u32, u32),
+) -> anyhow::Result<()> {
+    let pixels = snapshot(window)?;
+    write_png(
+        &dir.join(format!("{name}.png")),
+        &crop(&pixels, x, y, width, height),
+    )
+}
+
+/// Saves the whole window, and the header band at full resolution.
+fn save(dir: &Path, name: &str, ui: &AppWindow) -> anyhow::Result<()> {
+    let started = std::time::Instant::now();
+    let pixels = snapshot(ui.window())?;
+    let rendered = started.elapsed();
+    write_png(&dir.join(format!("{name}.png")), &pixels)?;
+    let bar = crop(&pixels, 0, 0, pixels.width(), 160);
+    write_png(&dir.join(format!("{name}-bar.png")), &bar)?;
+    println!("{name}: rendered in {rendered:?}");
+    Ok(())
+}
+
+fn page(ui: &AppWindow, page: i32, collapsed: bool) {
+    let nav = ui.global::<Nav>();
+    nav.set_page(page);
+    nav.set_collapsed(collapsed);
+    nav.set_scroll_y(0.0);
+    advance(400);
+    // A first frame: pages report their width on `init`, and the chips wrap
+    // after it (a window would simply draw the next frame).
+    let _ = ui.window().take_snapshot();
+    advance(16);
+}
+
+fn install_platform(dir: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    // Never the user's prefs (favorites, theme) nor network downloads.
+    let home = std::env::temp_dir().join(format!("stdg-poc-headless-{}", std::process::id()));
+    set_env("XDG_CONFIG_HOME", &home.join("config"));
+    set_env("STDG_POC_NO_DOWNLOAD", Path::new("1"));
+    // Never the real runtime either: the fake one, in memory.
+    backend::set(Arc::new(Fake::new(&home.join("fake"))));
+    slint::platform::set_platform(Box::new(HeadlessPlatform))
+        .map_err(|error| anyhow::anyhow!("set_platform: {error}"))
+}
+
+/// Lets `ms` pass in 16 ms frames, so timers (the sampler) and animations run
+/// as they would in a window.
+fn frames(ui: &AppWindow, ms: u64) {
+    for _ in 0..ms / 16 {
+        advance(16);
+        // A window draws each frame; `changed` handlers run around it.
+        let _ = ui.window().take_snapshot();
+    }
+}
+
+/// What the nav labels show now.
+fn tones(ui: &AppWindow, label: &str) {
+    let tone = |dark: bool| if dark { "dark" } else { "light" };
+    let theme = if ui.global::<Theme>().get_light() {
+        "light"
+    } else {
+        "dark"
+    };
+    println!(
+        "{label}: theme {theme}, sidebar {}px -> text HOME {} LIBRARY {} SETTINGS {}",
+        ui.get_sidebar_width(),
+        tone(ui.get_home_dark()),
+        tone(ui.get_library_dark()),
+        tone(ui.get_settings_dark())
+    );
+}
+
+/// Regression for the nav contrast: theme switches during the sidebar
+/// animation, dark heroes in the light theme, bright heroes in the dark one.
+/// The real sampler runs (its timer on the fake clock) and traces each sample.
+/// Then the game page at several widths.
+pub fn run_contrast(dir: &Path) -> anyhow::Result<()> {
+    install_platform(dir)?;
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    resize(&ui, 1440, 1000);
+    pointer(&ui, 5000.0, 5000.0);
+    crate::install_sampler(&ui, true);
+    let switch = |name: &str, light: bool, collapse: bool| -> anyhow::Result<()> {
+        println!(
+            "--- {name}: theme -> {}, collapsed -> {collapse}, in the same frame",
+            if light { "light" } else { "dark" }
+        );
+        ui.global::<Theme>().set_light(light);
+        ui.global::<Nav>().set_collapsed(collapse);
+        frames(&ui, 160);
+        tones(&ui, &format!("{name} mid-animation"));
+        save(dir, &format!("{name}-mid"), &ui)?;
+        frames(&ui, 640);
+        tones(&ui, &format!("{name} settled"));
+        save(dir, &format!("{name}-after"), &ui)
+    };
+
+    page(&ui, 2, false);
+    frames(&ui, 600);
+    tones(&ui, "start");
+    save(dir, "a0-dark-open", &ui)?;
+    switch("a1-dark-to-light-collapse", true, true)?;
+    switch("a2-light-to-dark-expand", false, false)?;
+    switch("a3-dark-to-light-stay-open", true, false)?;
+    switch("a4-light-to-dark-collapse", false, true)?;
+
+    let open = |name: &str, scroll: f32, light: bool| -> anyhow::Result<()> {
+        let id = state
+            .borrow()
+            .index_of(name)
+            .map(|i| state.borrow().id_of(i));
+        let Some(id) = id else { return Ok(()) };
+        ui.global::<Theme>().set_light(light);
+        ui.global::<Store>().invoke_open_game(id);
+        ui.global::<Nav>().set_collapsed(true);
+        frames(&ui, 400);
+        ui.global::<Nav>().set_scroll_y(-scroll);
+        frames(&ui, 600);
+        let file = format!(
+            "{}-{}",
+            if light { "b-light" } else { "c-dark" },
+            name.to_lowercase().replace([' ', '.'], "-")
+        );
+        println!("--- {file}, scrolled {scroll}px");
+        tones(&ui, &file);
+        save(dir, &file, &ui)
+    };
+    // Dark heroes under the tabs in the light theme: light text expected.
+    open("Hollow Knight", 120.0, true)?;
+    open("Valheim", 120.0, true)?;
+    // Bright heroes in the dark theme: dark text expected.
+    open("Stardew Valley", 64.0, false)?;
+    open("Portal 2", 140.0, false)?;
+
+    // The game page at several widths, sidebar open (the narrowest case).
+    ui.global::<Nav>().set_scroll_y(0.0);
+    ui.global::<Nav>().set_collapsed(false);
+    let balatro = state
+        .borrow()
+        .index_of("Balatro")
+        .map(|i| state.borrow().id_of(i));
+    if let Some(id) = balatro {
+        ui.global::<Store>().invoke_open_game(id);
+    }
+    for width in [1440, 1200, 1000, 860, 900] {
+        resize(&ui, width, 1000);
+        frames(&ui, 400);
+        save(dir, &format!("game-width-{width}"), &ui)?;
+    }
+    ui.global::<Nav>().set_collapsed(true);
+    frames(&ui, 400);
+    save(dir, "game-width-900-collapsed", &ui)?;
+    ui.hide()?;
+    Ok(())
+}
+
+/// The header logo replaying the splash build-up on hover: open header and
+/// rail, both themes, a leave mid-way, quick enter/leave, a second hover.
+pub fn run_logo(dir: &Path) -> anyhow::Result<()> {
+    install_platform(dir)?;
+    let (ui, _state) = crate::build_ui()?;
+    ui.show()?;
+    resize(&ui, 1440, 1000);
+    let away = |ui: &AppWindow| pointer(ui, 5000.0, 5000.0);
+    away(&ui);
+    page(&ui, 0, false);
+    frames(&ui, 400);
+    let open_box = (0, 0, 104, 64);
+    let rail_box = (0, 0, 72, 64);
+    let shot = |name: &str, area| save_crop(dir, name, ui.window(), area);
+    shot("open-rest", open_box)?;
+
+    // One hover, frames over the 1.2 s replay.
+    pointer(&ui, 50.0, 30.0);
+    let mut elapsed = 0;
+    for (at, name) in [
+        (32, "open-start"),
+        (160, "open-letters"),
+        (400, "open-bar"),
+        (600, "open-games"),
+        (1000, "open-shine"),
+        (1300, "open-end"),
+    ] {
+        frames(&ui, at - elapsed);
+        elapsed = at;
+        shot(name, open_box)?;
+    }
+
+    // Leave mid-way: it plays on to the end instead of snapping back.
+    away(&ui);
+    frames(&ui, 400);
+    pointer(&ui, 50.0, 30.0);
+    frames(&ui, 240);
+    away(&ui);
+    frames(&ui, 160);
+    shot("leave-mid-400ms", open_box)?;
+    frames(&ui, 400);
+    shot("leave-mid-800ms", open_box)?;
+    frames(&ui, 600);
+    shot("leave-mid-end", open_box)?;
+
+    // Quick enter/leave while it plays: one run, no restart.
+    pointer(&ui, 50.0, 30.0);
+    for _ in 0..6 {
+        frames(&ui, 48);
+        away(&ui);
+        frames(&ui, 48);
+        pointer(&ui, 50.0, 30.0);
+    }
+    away(&ui);
+    frames(&ui, 16);
+    shot("jitter-576ms", open_box)?;
+    frames(&ui, 800);
+    shot("jitter-end", open_box)?;
+
+    // A second hover after the end replays it.
+    pointer(&ui, 50.0, 30.0);
+    frames(&ui, 160);
+    shot("rehover-160ms", open_box)?;
+    away(&ui);
+    frames(&ui, 1300);
+    shot("rehover-end", open_box)?;
+
+    // The rail size, in the light theme.
+    ui.global::<Theme>().set_light(true);
+    page(&ui, 0, true);
+    frames(&ui, 400);
+    shot("rail-light-rest", rail_box)?;
+    pointer(&ui, 36.0, 28.0);
+    elapsed = 0;
+    for (at, name) in [
+        (160, "rail-light-letters"),
+        (600, "rail-light-games"),
+        (1000, "rail-light-shine"),
+        (1300, "rail-light-end"),
+    ] {
+        frames(&ui, at - elapsed);
+        elapsed = at;
+        shot(name, rail_box)?;
+    }
+    away(&ui);
+    ui.hide()?;
+    Ok(())
+}
+
+/// Sets an environment variable; only called before any thread is started.
+fn set_env(name: &str, value: &Path) {
+    // SAFETY: the headless runs set these first, single-threaded.
+    #[expect(unsafe_code, reason = "set_var is unsafe since edition 2024")]
+    unsafe {
+        std::env::set_var(name, value);
+    }
+}
+
+/// Lets real time pass (subprocesses run) in 20 ms frames, until `done` or
+/// `timeout_ms`.
+fn wait_for(ui: &AppWindow, timeout_ms: u64, done: impl Fn(&AppWindow) -> bool) -> bool {
+    for _ in 0..timeout_ms / 20 {
+        std::thread::sleep(Duration::from_millis(20));
+        advance(20);
+        if done(ui) {
+            // A frame for what it changed, then the animations.
+            let _ = ui.window().take_snapshot();
+            advance(300);
+            return true;
+        }
+    }
+    false
+}
+
+/// A scratch library run against the fake runtime ([`Fake`]) and, for
+/// launches, `tests/stub-stdgames.sh` (never the real API or CLI):
+/// symlinked examples, `games/balatro.toml` with
+/// `install = { game = "balatro" }`, data home in a temp dir.
+fn stub_runtime(dir: &Path, name: &str) -> anyhow::Result<()> {
+    let stub = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stub-stdgames.sh");
+    let repo = std::env::current_dir()?;
+    let scratch = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("games"))?;
+    std::fs::create_dir_all(scratch.join("examples"))?;
+    for name in ["library", "games"] {
+        std::os::unix::fs::symlink(
+            repo.join("examples").join(name),
+            scratch.join("examples").join(name),
+        )?;
+    }
+    let balatro = std::fs::read_to_string(repo.join("examples/library/balatro.toml"))?;
+    std::fs::write(
+        scratch.join("games/balatro.toml"),
+        format!("install = {{ game = \"balatro\" }}\n{balatro}"),
+    )?;
+    std::env::set_current_dir(&scratch)?;
+    set_env("STDG_BIN", &stub);
+    set_env("STUB_STATE", &scratch.join("stub"));
+    set_env("XDG_DATA_HOME", &scratch.join("data"));
+    install_platform(dir)?;
+    backend::set(Arc::new(Fake::new(&scratch.join("stub"))));
+    Ok(())
+}
+
+/// Mean color of a window patch `(x, y, width, height)`, as `#RRGGBB`.
+fn mean_color(
+    pixels: &SharedPixelBuffer<Rgba8Pixel>,
+    (x, y, w, h): (u32, u32, u32, u32),
+) -> String {
+    let patch = crop(pixels, x, y, w, h);
+    let n = patch.as_slice().len() as f64;
+    let sum = patch.as_slice().iter().fold([0.0_f64; 3], |s, p| {
+        [
+            s[0] + f64::from(p.r),
+            s[1] + f64::from(p.g),
+            s[2] + f64::from(p.b),
+        ]
+    });
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        (sum[0] / n).round() as u8,
+        (sum[1] / n).round() as u8,
+        (sum[2] / n).round() as u8
+    )
+}
+
+/// Round 9: the background's blobs glide between the other pages' and the
+/// game page's places (and recolor on a theme switch) over
+/// `BackdropMetrics.duration`: frames at 0, 25, 50, 75 and 100 % of it.
+pub fn run_round9(dir: &Path) -> anyhow::Result<()> {
+    const DURATION_MS: u64 = 450;
+    let dir = std::path::absolute(dir)?;
+    stub_runtime(&dir, "stdg-poc-round9")?;
+
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    // The nav tone follows, and its trailing sample lands after the glide.
+    crate::install_sampler(&ui, false);
+    resize(&ui, 1440, 1000);
+    pointer(&ui, 5000.0, 5000.0);
+    let balatro = state
+        .borrow()
+        .index_of("Balatro")
+        .map(|i| state.borrow().id_of(i))
+        .ok_or_else(|| anyhow::anyhow!("no Balatro"))?;
+    let noita = state
+        .borrow()
+        .index_of("Noita")
+        .map(|i| state.borrow().id_of(i))
+        .ok_or_else(|| anyhow::anyhow!("no Noita"))?;
+
+    // Frame 0 is rendered right after the change (the animation starts
+    // there), then one frame every quarter of the duration.
+    let frames = |name: &str, change: &dyn Fn()| -> anyhow::Result<()> {
+        change();
+        let mut line = format!("{name}:");
+        for k in 0..=4_u64 {
+            if k > 0 {
+                advance(DURATION_MS * k / 4 - DURATION_MS * (k - 1) / 4);
+            }
+            let started = std::time::Instant::now();
+            let pixels = snapshot(ui.window())?;
+            let rendered = started.elapsed();
+            write_png(&dir.join(format!("{name}-{:03}.png", k * 25)), &pixels)?;
+            // Background only: the window's left edge under the list (the
+            // top-left blob) and its right edge (the right blob).
+            let _ = write!(
+                line,
+                " {}% left {} right {} ({:.0?})",
+                k * 25,
+                mean_color(&pixels, (2, 400, 14, 500)),
+                mean_color(&pixels, (1420, 80, 20, 900)),
+                rendered
+            );
+        }
+        println!("{line}");
+        // Well past the end before the next one, in sampler-sized ticks.
+        for _ in 0..12 {
+            advance(50);
+        }
+        Ok(())
+    };
+
+    for light in [false, true] {
+        let theme = if light { "light" } else { "dark" };
+        ui.global::<Theme>().set_light(light);
+        page(&ui, 1, false);
+        for _ in 0..12 {
+            advance(50);
+        }
+        frames(&format!("library-to-game-{theme}"), &|| {
+            ui.global::<Store>().invoke_open_game(balatro.clone());
+        })?;
+        frames(&format!("game-to-game-{theme}"), &|| {
+            ui.global::<Store>().invoke_open_game(noita.clone());
+        })?;
+        frames(&format!("game-to-home-{theme}"), &|| {
+            let nav = ui.global::<Nav>();
+            nav.set_page(0);
+            nav.set_scroll_y(0.0);
+        })?;
+    }
+    // A theme switch, the whole window cross-fading over the same time.
+    page(&ui, 1, false);
+    for _ in 0..12 {
+        advance(50);
+    }
+    // As the theme cards do it: the old window fades out.
+    frames("theme-light-to-dark-library", &|| {
+        ui.global::<Store>().invoke_set_theme(false);
+    })?;
+    frames("theme-dark-to-light-library", &|| {
+        ui.global::<Store>().invoke_set_theme(true);
+    })?;
+    ui.global::<Theme>().set_light(false);
+    // Settled states, to compare with round 8's (the old full-window raster).
+    page(&ui, 2, false);
+    advance(600);
+    save(&dir, "settled-settings-dark", &ui)?;
+    ui.global::<Store>().invoke_open_game(balatro.clone());
+    advance(600);
+    save(&dir, "settled-game-dark", &ui)?;
+    ui.hide()?;
+    Ok(())
+}
+
+/// Round 8: the full-width frosted bar (Home with art under it, Settings;
+/// sidebar open and closed; both themes; 1440 and 1920), with the nav tone
+/// the sampler picked, and the game page's notice and menus while
+/// installing, cancelled, installed, running and failed (stub CLI).
+pub fn run_round8(dir: &Path) -> anyhow::Result<()> {
+    let dir = std::path::absolute(dir)?;
+    stub_runtime(&dir, "stdg-poc-round8")?;
+
+    let (ui, state) = crate::build_ui()?;
+    // The art direction's picks: a random pick with art.
+    state.borrow_mut().design_picks();
+    state::apply(&state, &ui);
+    ui.show()?;
+    crate::install_sampler(&ui, false);
+    pointer(&ui, 5000.0, 5000.0);
+    let rt = ui.global::<Rt>();
+    let shot = |name: &str| save(&dir, name, &ui);
+    let say = |what: &str| println!("{what}");
+
+    for width in [1440, 1920] {
+        for light in [false, true] {
+            for collapsed in [false, true] {
+                for (page_index, name) in [(0, "home"), (2, "settings")] {
+                    resize(&ui, width, 1000);
+                    ui.global::<Theme>().set_light(light);
+                    page(&ui, page_index, collapsed);
+                    if page_index == 0 {
+                        // The random pick's art under the bar.
+                        ui.global::<Nav>().set_scroll_y(-150.0);
+                    }
+                    // Ticks of the sampler, past its trailing sample, and
+                    // the nav text's color animation.
+                    for _ in 0..16 {
+                        advance(50);
+                    }
+                    let theme = if light { "light" } else { "dark" };
+                    let side = if collapsed { "collapsed" } else { "expanded" };
+                    let label = format!("{name}-{width}-{theme}-{side}");
+                    let tones = [
+                        ui.get_home_dark(),
+                        ui.get_library_dark(),
+                        ui.get_settings_dark(),
+                    ];
+                    // What a fresh sample decides must be what is shown.
+                    let sample = contrast::update(&ui)?;
+                    let fresh = [
+                        ui.get_home_dark(),
+                        ui.get_library_dark(),
+                        ui.get_settings_dark(),
+                    ];
+                    say(&format!(
+                        "{label}: {}{}",
+                        contrast::describe(&sample),
+                        if tones == fresh {
+                            ""
+                        } else {
+                            " (CHANGED by the fresh sample)"
+                        }
+                    ));
+                    advance(300);
+                    shot(&label)?;
+                }
+            }
+        }
+    }
+
+    // The game page.
+    ui.global::<Theme>().set_light(false);
+    resize(&ui, 1440, 1000);
+    page(&ui, 1, false);
+    let open = |name: &str| {
+        let id = state
+            .borrow()
+            .index_of(name)
+            .map(|i| state.borrow().id_of(i));
+        if let Some(id) = id {
+            ui.global::<Store>().invoke_open_game(id);
+        }
+    };
+    open("Balatro");
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_profiles().row_count() > 0
+    });
+    shot("game-install-idle")?;
+    rt.invoke_install();
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_task_progress() > 0.5);
+    shot("game-installing")?;
+    ui.set_more_open(true);
+    advance(300);
+    shot("game-installing-menu")?;
+    ui.set_more_open(false);
+    rt.invoke_cancel_task();
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_task_state() != "running"
+    });
+    shot("game-install-cancelled")?;
+    // The menus over the activity strip.
+    for (name, set) in [
+        (
+            "game-cancelled-mode-menu",
+            AppWindow::set_mode_open as fn(&AppWindow, bool),
+        ),
+        ("game-cancelled-cloud-menu", AppWindow::set_cloud_open),
+        ("game-cancelled-more-menu", AppWindow::set_more_open),
+    ] {
+        set(&ui, true);
+        advance(300);
+        shot(name)?;
+        set(&ui, false);
+        advance(300);
+    }
+    rt.invoke_install();
+    wait_for(&ui, 6000, |ui| ui.global::<Rt>().get_installed());
+    shot("game-installed")?;
+    ui.set_more_open(true);
+    advance(300);
+    shot("game-menu-open")?;
+    ui.set_more_open(false);
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_run_state() == "running"
+    });
+    shot("game-running")?;
+    rt.invoke_stop();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "idle");
+    shot("game-stopped")?;
+    open("Noita");
+    advance(300);
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "error");
+    shot("game-error")?;
+    ui.hide()?;
+    Ok(())
+}
+
+/// Round 7: the Settings grid at four widths in both themes, and the game
+/// page's split primary button (INSTALL, progress, cancel, PLAY, its menu,
+/// the Uninstall confirmation, STOP), against the stub CLI.
+pub fn run_round7(dir: &Path) -> anyhow::Result<()> {
+    let dir = std::path::absolute(dir)?;
+    stub_runtime(&dir, "stdg-poc-round7")?;
+
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    // The nav tabs' tone follows the backdrop, as in the app.
+    crate::install_sampler(&ui, false);
+    resize(&ui, 1440, 1000);
+    pointer(&ui, 5000.0, 5000.0);
+    let rt = ui.global::<Rt>();
+    let shot = |name: &str| save(&dir, name, &ui);
+    let say = |what: &str| println!("{what}");
+
+    // The game page: Balatro is on the (stub) game server, not installed.
+    let id = state
+        .borrow()
+        .index_of("Balatro")
+        .map(|i| state.borrow().id_of(i))
+        .ok_or_else(|| anyhow::anyhow!("no Balatro"))?;
+    ui.global::<Store>().invoke_open_game(id);
+    wait_for(&ui, 3000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_installable() && rt.get_profiles().row_count() > 0
+    });
+    say(&format!(
+        "balatro: installable {}, installed {}",
+        rt.get_installable(),
+        rt.get_installed()
+    ));
+    shot("game-install")?;
+
+    // Install, then cancel it halfway: the primary button turns back to INSTALL.
+    rt.invoke_install();
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_task_progress() > 0.5);
+    shot("game-installing")?;
+    ui.set_more_open(true);
+    advance(300);
+    shot("game-installing-menu")?;
+    ui.set_more_open(false);
+    rt.invoke_cancel_task();
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_task_state() != "running"
+    });
+    say(&format!(
+        "cancel: {} / {}",
+        rt.get_task_state(),
+        rt.get_task_label()
+    ));
+    shot("game-install-cancelled")?;
+
+    // Install to the end: PLAY, the menu, the uninstall confirmation.
+    rt.invoke_install();
+    wait_for(&ui, 6000, |ui| ui.global::<Rt>().get_installed());
+    say(&format!("installed: {}", rt.get_install_state()));
+    shot("game-installed-play")?;
+    ui.set_more_open(true);
+    advance(300);
+    shot("game-menu-open")?;
+    ui.set_more_open(false);
+    rt.set_uninstall_open(true);
+    advance(300);
+    shot("game-uninstall-confirm")?;
+    rt.set_uninstall_open(false);
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_run_state() == "running"
+    });
+    shot("game-running-stop")?;
+    rt.invoke_stop();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "idle");
+
+    // Uninstall for real (stub): back to INSTALL.
+    rt.invoke_uninstall();
+    wait_for(&ui, 3000, |ui| !ui.global::<Rt>().get_installed());
+    say(&format!("uninstalled: {}", rt.get_install_state()));
+    // Installed again, so the Downloads panel has a row.
+    rt.invoke_install();
+    wait_for(&ui, 6000, |ui| ui.global::<Rt>().get_installed());
+
+    // Settings: every panel filled, then the four widths in both themes.
+    page(&ui, 2, false);
+    rt.invoke_check_server();
+    wait_for(&ui, 3000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_server_games().row_count() > 0 && rt.get_clients().row_count() > 0
+    });
+    for light in [false, true] {
+        ui.global::<Theme>().set_light(light);
+        for (width, height) in [(1100, 2150), (1440, 1500), (1920, 1150), (2560, 1150)] {
+            resize(&ui, width, height);
+            page(&ui, 2, false);
+            advance(300);
+            let theme = if light { "light" } else { "dark" };
+            shot(&format!("settings-{width}-{theme}"))?;
+        }
+    }
+    ui.hide()?;
+    Ok(())
+}
+
+/// Round 6: the runtime wiring (launch, stop, failure and log, Steam login,
+/// token, saves, install, cloud, downloads, clients, storages), now against
+/// the fake runtime and the stub CLI for launches.
+pub fn run_runtime(dir: &Path) -> anyhow::Result<()> {
+    let dir = std::path::absolute(dir)?;
+    stub_runtime(&dir, "stdg-poc-round6")?;
+
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    // Tall: the settings panels and the game page's side column in one frame.
+    resize(&ui, 1440, 1800);
+    pointer(&ui, 5000.0, 5000.0);
+    let rt = ui.global::<Rt>();
+    let shot = |name: &str| save(&dir, name, &ui);
+    let say = |what: &str| println!("{what}");
+
+    // Settings: storages, clients, downloads, Steam not connected.
+    page(&ui, 2, false);
+    wait_for(&ui, 3000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_clients().row_count() > 0 && rt.get_storages().row_count() > 0
+    });
+    shot("settings")?;
+    rt.invoke_check_server();
+    rt.invoke_client_start("retroarch".into());
+    wait_for(&ui, 3000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_server_games().row_count() > 0
+            && rt
+                .get_clients()
+                .iter()
+                .any(|c| c.id == "retroarch" && c.running)
+    });
+    shot("settings-downloads-clients")?;
+
+    // Steam login: a wrong password, then the right one and Steam Guard.
+    rt.set_login_open(true);
+    advance(300);
+    shot("login-form")?;
+    rt.invoke_login("player".into(), "wrong".into());
+    wait_for(&ui, 4000, |ui| {
+        ui.global::<Rt>().get_login_phase() == "error"
+    });
+    say(&format!(
+        "login, wrong password: {}",
+        rt.get_login_message()
+    ));
+    shot("login-error")?;
+    rt.invoke_login("player".into(), "hunter2".into());
+    wait_for(&ui, 4000, |ui| {
+        ui.global::<Rt>().get_login_phase() == "guard"
+    });
+    shot("login-guard")?;
+    rt.invoke_guard("123456".into());
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_steam_connected());
+    say(&format!(
+        "login: connected {} as {}",
+        rt.get_steam_connected(),
+        rt.get_steam_account()
+    ));
+    shot("settings-steam-connected")?;
+    rt.set_token_open(true);
+    advance(300);
+    shot("token-dialog")?;
+    rt.invoke_save_token("s3cret-token".into());
+    wait_for(&ui, 4000, |ui| !ui.global::<Rt>().get_token_open());
+    say(&format!("token: {}", rt.get_downloads_message()));
+
+    // The game page: Balatro, with an install section.
+    let open = |name: &str| {
+        let id = state
+            .borrow()
+            .index_of(name)
+            .map(|i| state.borrow().id_of(i));
+        if let Some(id) = id {
+            ui.global::<Store>().invoke_open_game(id);
+        }
+    };
+    open("Balatro");
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_profiles().row_count() > 0
+    });
+    say(&format!(
+        "balatro: location {:?}, profile {}, {}",
+        rt.get_location(),
+        rt.get_profile(),
+        rt.get_install_state()
+    ));
+    shot("game-idle")?;
+
+    rt.invoke_install();
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_task_progress() > 0.5);
+    shot("game-installing")?;
+    wait_for(&ui, 5000, |ui| ui.global::<Rt>().get_installed());
+    say(&format!("install: {}", rt.get_install_state()));
+    shot("game-installed")?;
+
+    rt.invoke_new_profile("coop".into(), true);
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_profiles().row_count() == 3
+    });
+    rt.invoke_use_profile("coop".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>()
+            .get_profiles()
+            .iter()
+            .any(|p| p.name == "coop" && p.current)
+    });
+    say(&format!("profiles: selected {}", rt.get_profile()));
+    shot("game-saves")?;
+
+    rt.invoke_cloud("push".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_task_state() == "error"
+    });
+    say(&format!("cloud push: {}", rt.get_task_label()));
+    shot("game-cloud-error")?;
+
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_run_state() == "running"
+    });
+    say(&format!("play: {}", rt.get_run_state()));
+    shot("game-running")?;
+    rt.invoke_show_log("run".into());
+    advance(300);
+    shot("game-running-log")?;
+    rt.set_log_open(false);
+    rt.invoke_stop();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "idle");
+    say(&format!(
+        "stop: {} ({})",
+        rt.get_run_state(),
+        rt.get_run_message()
+    ));
+    shot("game-stopped")?;
+
+    // A launch that fails: the error and its log.
+    open("Noita");
+    advance(300);
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "error");
+    say(&format!(
+        "noita: {} — {}",
+        rt.get_run_state(),
+        rt.get_run_message()
+    ));
+    shot("game-error")?;
+    rt.invoke_show_log("run".into());
+    advance(300);
+    shot("game-error-log")?;
+    rt.set_log_open(false);
+    ui.hide()?;
+    Ok(())
+}
+
+/// Round 10: every runtime state through the fake runtime (the
+/// `stdg-launcher` API's stand-in) and the stub CLI for launches. The round 6
+/// states keep their names, size and order, so their images compare; the new
+/// ones are in between: client stop and a terminal client, every login step
+/// (rate limit, wrong code, checking, phone approval, email code, closing,
+/// time-out, logout), a refused token, the install log, cancel and resume,
+/// update, a panicking runtime, Steam Cloud pull and cancel, uninstall.
+pub fn run_round10(dir: &Path) -> anyhow::Result<()> {
+    let dir = std::path::absolute(dir)?;
+    stub_runtime(&dir, "stdg-poc-round10")?;
+
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    // As round 6: tall, the settings panels and the game page's side column in one frame.
+    resize(&ui, 1440, 1800);
+    pointer(&ui, 5000.0, 5000.0);
+    let rt = ui.global::<Rt>();
+    let shot = |name: &str| save(&dir, name, &ui);
+    let say = |what: &str| println!("{what}");
+    let phase =
+        |want: &'static str| move |ui: &AppWindow| ui.global::<Rt>().get_login_phase() == want;
+    let login = |account: &str, password: &str| {
+        rt.set_login_open(true);
+        rt.invoke_login(account.into(), password.into());
+    };
+    let said = |what: &str| {
+        say(&format!(
+            "{what}: phase {}, message {:?}, connected {}",
+            rt.get_login_phase(),
+            rt.get_login_message(),
+            rt.get_steam_connected()
+        ));
+    };
+
+    // Settings: storages, clients, downloads, Steam not connected.
+    page(&ui, 2, false);
+    wait_for(&ui, 3000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_clients().row_count() > 0 && rt.get_storages().row_count() > 0
+    });
+    shot("settings")?;
+    rt.invoke_check_server();
+    rt.invoke_client_start("retroarch".into());
+    wait_for(&ui, 3000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_server_games().row_count() > 0
+            && rt
+                .get_clients()
+                .iter()
+                .any(|c| c.id == "retroarch" && c.running)
+    });
+    say(&format!("client start: {}", rt.get_clients_message()));
+    shot("settings-downloads-clients")?;
+    // Steam login: every step the dialog tells apart.
+    rt.set_login_open(true);
+    advance(300);
+    shot("login-form")?;
+    login("player", "wrong");
+    wait_for(&ui, 4000, phase("error"));
+    said("wrong password");
+    shot("login-error")?;
+    login("player", "limited");
+    wait_for(&ui, 4000, |ui| {
+        ui.global::<Rt>()
+            .get_login_message()
+            .starts_with("Too many")
+    });
+    said("rate limited");
+    shot("login-rate-limited")?;
+    login("player", "hunter2");
+    wait_for(&ui, 4000, phase("guard"));
+    said("mobile code");
+    shot("login-guard")?;
+    rt.invoke_guard("000000".into());
+    wait_for(&ui, 4000, |ui| {
+        let rt = ui.global::<Rt>();
+        rt.get_login_phase() == "guard" && rt.get_login_message().contains("refused")
+    });
+    said("wrong code");
+    shot("login-wrong-code")?;
+    rt.invoke_guard("123456".into());
+    advance(300);
+    said("code sent");
+    shot("login-checking")?;
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_steam_connected());
+    said("code accepted");
+    shot("settings-steam-connected")?;
+    rt.invoke_logout();
+    wait_for(&ui, 3000, |ui| !ui.global::<Rt>().get_steam_connected());
+    say(&format!(
+        "logout: {} / {}",
+        rt.get_task_state(),
+        rt.get_task_label()
+    ));
+    shot("settings-logged-out")?;
+    login("approve", "hunter2");
+    wait_for(&ui, 4000, phase("approve"));
+    said("phone approval");
+    shot("login-approve")?;
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_steam_connected());
+    said("approved");
+    rt.invoke_logout();
+    wait_for(&ui, 3000, |ui| !ui.global::<Rt>().get_steam_connected());
+    login("email", "hunter2");
+    wait_for(&ui, 4000, phase("guard"));
+    said("email code");
+    shot("login-email-code")?;
+    // Closing it cancels the login: nothing comes back from it.
+    rt.invoke_close_login();
+    wait_for(&ui, 1000, |_| false);
+    said("closed");
+    shot("login-closed")?;
+    login("slow", "hunter2");
+    wait_for(&ui, 6000, phase("error"));
+    said("no approval");
+    shot("login-timed-out")?;
+    login("player", "hunter2");
+    wait_for(&ui, 4000, phase("guard"));
+    rt.invoke_guard("123456".into());
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_steam_connected());
+    rt.invoke_close_login();
+
+    // The download token: refused, then kept.
+    rt.set_token_open(true);
+    advance(300);
+    shot("token-dialog")?;
+    rt.invoke_save_token("bad".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_token_phase() == "error"
+    });
+    say(&format!("token refused: {}", rt.get_token_message()));
+    shot("token-error")?;
+    rt.invoke_save_token("s3cret-token".into());
+    wait_for(&ui, 4000, |ui| !ui.global::<Rt>().get_token_open());
+    say(&format!("token: {}", rt.get_downloads_message()));
+
+    // Clients: stop, and one that needs a terminal.
+    rt.invoke_client_stop("retroarch".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>()
+            .get_clients()
+            .iter()
+            .any(|c| c.id == "retroarch" && !c.running)
+    });
+    say(&format!("client stop: {}", rt.get_clients_message()));
+    shot("settings-client-stopped")?;
+    // Legendary needs a terminal: `stdgames client start` (the stub).
+    rt.invoke_client_start("legendary".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_clients_message() == "client legendary: ready"
+    });
+    say(&format!("terminal client: {}", rt.get_clients_message()));
+    shot("settings-client-terminal")?;
+
+    // The game page: Balatro, on the (fake) game server.
+    let open = |name: &str| {
+        let id = state
+            .borrow()
+            .index_of(name)
+            .map(|i| state.borrow().id_of(i));
+        if let Some(id) = id {
+            ui.global::<Store>().invoke_open_game(id);
+        }
+    };
+    let task = |what: &str| {
+        say(&format!(
+            "{what}: {} / {} / {}",
+            rt.get_task_state(),
+            rt.get_task_label(),
+            rt.get_install_state()
+        ));
+    };
+    let task_ended = |ui: &AppWindow| ui.global::<Rt>().get_task_state() != "running";
+    open("Balatro");
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_profiles().row_count() > 0
+    });
+    say(&format!(
+        "balatro: location {:?}, profile {}, {}",
+        rt.get_location(),
+        rt.get_profile(),
+        rt.get_install_state()
+    ));
+    shot("game-idle")?;
+
+    rt.invoke_install();
+    wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_task_progress() > 0.5);
+    say(&format!(
+        "installing: {:.2}, {}",
+        rt.get_task_progress(),
+        rt.get_task_amounts()
+    ));
+    shot("game-installing")?;
+    rt.invoke_cancel_task();
+    wait_for(&ui, 3000, task_ended);
+    task("cancel");
+    shot("game-install-cancelled")?;
+    rt.invoke_show_log("task".into());
+    advance(300);
+    shot("game-install-cancelled-log")?;
+    // It resumes where it stopped; its progress line updates in place.
+    rt.invoke_install();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_task_progress() > 0.7);
+    say(&format!(
+        "resumed: {:.2}, {}",
+        rt.get_task_progress(),
+        rt.get_task_amounts()
+    ));
+    shot("game-installing-log")?;
+    rt.set_log_open(false);
+    wait_for(&ui, 5000, |ui| ui.global::<Rt>().get_installed());
+    task("install");
+    shot("game-installed")?;
+    rt.invoke_show_log("task".into());
+    advance(300);
+    shot("game-install-log")?;
+    rt.set_log_open(false);
+    rt.invoke_update();
+    wait_for(&ui, 3000, task_ended);
+    task("update");
+    shot("game-updated")?;
+
+    rt.invoke_uninstall();
+    wait_for(&ui, 3000, |ui| !ui.global::<Rt>().get_installed());
+    task("uninstall");
+    shot("game-uninstalled")?;
+    rt.invoke_install();
+    wait_for(&ui, 6000, |ui| ui.global::<Rt>().get_installed());
+
+    rt.invoke_new_profile("coop".into(), true);
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_profiles().row_count() == 3
+    });
+    rt.invoke_use_profile("coop".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>()
+            .get_profiles()
+            .iter()
+            .any(|p| p.name == "coop" && p.current)
+    });
+    say(&format!("profiles: selected {}", rt.get_profile()));
+    shot("game-saves")?;
+    if cfg!(panic = "unwind") {
+        // The fake panics on this name: an error state, not a crash.
+        rt.invoke_new_profile("panic".into(), false);
+        wait_for(&ui, 3000, task_ended);
+        task("runtime panic");
+        shot("game-runtime-panic")?;
+    } else {
+        say("runtime panic: skipped, this build aborts on panic");
+    }
+
+    rt.invoke_cloud("pull".into());
+    wait_for(&ui, 3000, task_ended);
+    task("cloud pull");
+    shot("game-cloud-pulled")?;
+    // Cancelled while it plans; not once it exchanges files.
+    rt.invoke_cloud("pull".into());
+    rt.invoke_cancel_task();
+    wait_for(&ui, 3000, task_ended);
+    task("cloud pull, cancelled");
+    shot("game-cloud-cancelled")?;
+    rt.invoke_cloud("pull".into());
+    rt.invoke_show_log("task".into());
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>()
+            .get_log()
+            .iter()
+            .any(|l| l.text.contains("exchanging"))
+    });
+    rt.invoke_cancel_task();
+    wait_for(&ui, 3000, task_ended);
+    task("cloud pull, cancel while exchanging");
+    shot("game-cloud-exchanged-log")?;
+    rt.set_log_open(false);
+    rt.invoke_cloud("push".into());
+    wait_for(&ui, 3000, task_ended);
+    task("cloud push");
+    shot("game-cloud-error")?;
+
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| {
+        ui.global::<Rt>().get_run_state() == "running"
+    });
+    say(&format!("play: {}", rt.get_run_state()));
+    shot("game-running")?;
+    rt.invoke_show_log("run".into());
+    advance(300);
+    shot("game-running-log")?;
+    rt.set_log_open(false);
+    rt.invoke_stop();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "idle");
+    say(&format!(
+        "stop: {} ({})",
+        rt.get_run_state(),
+        rt.get_run_message()
+    ));
+    shot("game-stopped")?;
+
+    // A launch that fails: the error and its log.
+    open("Noita");
+    advance(300);
+    rt.invoke_play();
+    wait_for(&ui, 3000, |ui| ui.global::<Rt>().get_run_state() == "error");
+    say(&format!(
+        "noita: {} — {}",
+        rt.get_run_state(),
+        rt.get_run_message()
+    ));
+    shot("game-error")?;
+    rt.invoke_show_log("run".into());
+    advance(300);
+    shot("game-error-log")?;
+    rt.set_log_open(false);
+    ui.hide()?;
+    Ok(())
+}
+
+/// Lets the sampler's 50 ms ticks run `ms` of fake time, a frame each.
+fn ticks(ui: &AppWindow, ms: u64) {
+    for _ in 0..ms / 50 {
+        advance(50);
+        let _ = ui.window().take_snapshot();
+    }
+}
+
+/// Stacks images vertically, a magenta line between them.
+fn stack(images: &[SharedPixelBuffer<Rgba8Pixel>]) -> SharedPixelBuffer<Rgba8Pixel> {
+    const GAP: u32 = 4;
+    let width = images
+        .iter()
+        .map(SharedPixelBuffer::width)
+        .max()
+        .unwrap_or(1);
+    let height = images.iter().map(|i| i.height() + GAP).sum::<u32>().max(1);
+    let mut out = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
+    let magenta = Rgba8Pixel::new(255, 0, 255, 255);
+    out.make_mut_slice().fill(magenta);
+    let mut top = 0;
+    for image in images {
+        let target = out.make_mut_slice();
+        for (row, line) in image.as_slice().chunks(image.width() as usize).enumerate() {
+            let start = (top + row as u32) as usize * width as usize;
+            target[start..start + line.len()].copy_from_slice(line);
+        }
+        top += image.height() + GAP;
+    }
+    out
+}
+
+/// A header bar variant: dark-theme tint, light-theme tint, full width.
+type Bar = (&'static str, f32, f32, bool);
+
+/// The bar of round 7 (re-derived on today's page: tint 18% / 35%,
+/// starting at the sidebar's edge) and the one of rounds 8 to 10.
+const ROUND7_BAR: Bar = ("round7", 0.18, 0.35, false);
+const ROUND8_BAR: Bar = ("before", 0.62, 0.72, true);
+
+/// Round 11: the nav tabs' adaptive tone. Each scene with the round 7 bar,
+/// the round 8-10 bar and the fixed one (the window's defaults); the tint
+/// options side by side; then the sampler's trailing sample after page
+/// changes, background glides, theme fades and sidebar toggles.
+pub fn run_round11(dir: &Path) -> anyhow::Result<()> {
+    install_platform(dir)?;
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    resize(&ui, 1440, 1000);
+    pointer(&ui, 5000.0, 5000.0);
+    let after: Bar = (
+        "after",
+        ui.get_bar_tint_dark(),
+        ui.get_bar_tint_light(),
+        ui.get_bar_full(),
+    );
+    let open = |name: &str| {
+        let id = state
+            .borrow()
+            .index_of(name)
+            .map(|i| state.borrow().id_of(i));
+        if let Some(id) = id {
+            ui.global::<Store>().invoke_open_game(id);
+        }
+    };
+    // Sets a bar, samples, lets the label colors settle, returns the
+    // sample's line and the frame.
+    let render = |bar: Bar| -> anyhow::Result<(String, SharedPixelBuffer<Rgba8Pixel>)> {
+        ui.set_bar_tint_dark(bar.1);
+        ui.set_bar_tint_light(bar.2);
+        ui.set_bar_full(bar.3);
+        ticks(&ui, 100);
+        let sample = contrast::update(&ui)?;
+        ticks(&ui, 300);
+        Ok((contrast::describe(&sample), snapshot(ui.window())?))
+    };
+
+    // (name, theme light, page, sidebar collapsed, featured or opened game, scroll)
+    let scenes: [(&str, bool, i32, bool, &str, f32); 12] = [
+        (
+            "home-dark-expanded",
+            false,
+            0,
+            false,
+            "Counter-Strike 2",
+            150.0,
+        ),
+        (
+            "home-dark-collapsed",
+            false,
+            0,
+            true,
+            "Counter-Strike 2",
+            150.0,
+        ),
+        ("home-light-expanded", true, 0, false, "Katana ZERO", 150.0),
+        ("home-light-collapsed", true, 0, true, "Katana ZERO", 150.0),
+        ("game-dark-neon-white", false, 3, true, "Neon White", 120.0),
+        (
+            "game-dark-counter-strike",
+            false,
+            3,
+            true,
+            "Counter-Strike 2",
+            120.0,
+        ),
+        ("game-dark-portal-2", false, 3, true, "Portal 2", 120.0),
+        (
+            "game-light-hollow-knight",
+            true,
+            3,
+            true,
+            "Hollow Knight",
+            120.0,
+        ),
+        (
+            "game-light-stardew-valley",
+            true,
+            3,
+            true,
+            "Stardew Valley",
+            120.0,
+        ),
+        (
+            "game-light-counter-strike",
+            true,
+            3,
+            true,
+            "Counter-Strike 2",
+            120.0,
+        ),
+        ("settings-dark", false, 2, false, "", 0.0),
+        ("settings-light", true, 2, false, "", 0.0),
+    ];
+    let options: [Bar; 6] = [
+        ("62/72", 0.62, 0.72, true),
+        ("45/55", 0.45, 0.55, true),
+        ("35/50", 0.35, 0.50, true),
+        ("25/42", 0.25, 0.42, true),
+        ("18/35", 0.18, 0.35, true),
+        ("18/35 from the sidebar edge", 0.18, 0.35, false),
+    ];
+    let bar_crop = |frame: &SharedPixelBuffer<Rgba8Pixel>| crop(frame, 0, 0, frame.width(), 160);
+    for (name, light, page_index, collapsed, game, scroll) in scenes {
+        ui.global::<Theme>().set_light(light);
+        if page_index == 0 {
+            state.borrow_mut().feature(game);
+            state::apply(&state, &ui);
+        } else if page_index == 3 {
+            open(game);
+        }
+        page(&ui, page_index, collapsed);
+        ui.global::<Nav>().set_scroll_y(-scroll);
+        ticks(&ui, 600);
+        let mut crops = Vec::new();
+        for bar in [ROUND7_BAR, ROUND8_BAR, after] {
+            let (line, frame) = render(bar)?;
+            println!("{name} {}: {line}", bar.0);
+            let file = format!("{name}-{}", bar.0);
+            write_png(&dir.join(format!("{file}.png")), &frame)?;
+            write_png(&dir.join(format!("{file}-bar.png")), &bar_crop(&frame))?;
+            crops.push(bar_crop(&frame));
+        }
+        // Round 7, before the fix, after the fix: top to bottom.
+        write_png(&dir.join(format!("compare-{name}.png")), &stack(&crops))?;
+        if matches!(
+            name,
+            "home-light-expanded" | "game-dark-neon-white" | "game-light-hollow-knight"
+        ) {
+            let mut crops = Vec::new();
+            for bar in options {
+                let (line, frame) = render(bar)?;
+                println!("{name} option {}: {line}", bar.0);
+                crops.push(crop(&frame, 0, 0, frame.width(), 100));
+            }
+            write_png(&dir.join(format!("options-{name}.png")), &stack(&crops))?;
+        }
+    }
+
+    // The trailing sample, with the fixed bar: the sampler alone decides.
+    ui.set_bar_tint_dark(after.1);
+    ui.set_bar_tint_light(after.2);
+    ui.set_bar_full(after.3);
+    crate::install_sampler(&ui, false);
+    let check = |name: &str| -> anyhow::Result<()> {
+        // Mid transition, then past the 550 ms trailing sample.
+        ticks(&ui, 150);
+        save(dir, &format!("trail-{name}-mid"), &ui)?;
+        ticks(&ui, 1000);
+        let shown = [
+            ui.get_home_dark(),
+            ui.get_library_dark(),
+            ui.get_settings_dark(),
+        ];
+        let sample = contrast::update(&ui)?;
+        let fresh = [
+            ui.get_home_dark(),
+            ui.get_library_dark(),
+            ui.get_settings_dark(),
+        ];
+        println!(
+            "trail {name}: {}{}",
+            contrast::describe(&sample),
+            if shown == fresh {
+                ", the trailing sample agrees"
+            } else {
+                ", STALE: a fresh sample changes the tones"
+            }
+        );
+        ticks(&ui, 300);
+        save(dir, &format!("trail-{name}"), &ui)
+    };
+    ui.global::<Theme>().set_light(false);
+    state.borrow_mut().feature("Counter-Strike 2");
+    state::apply(&state, &ui);
+    page(&ui, 0, true);
+    ticks(&ui, 1000);
+    // Page change: Home to a bright game page.
+    open("Neon White");
+    ui.global::<Nav>().set_page(3);
+    ui.global::<Nav>().set_scroll_y(-120.0);
+    check("page-home-to-neon-white")?;
+    // Background glide: another game, dark hero.
+    open("Hollow Knight");
+    ui.global::<Nav>().set_scroll_y(-120.0);
+    check("glide-to-hollow-knight")?;
+    open("Counter-Strike 2");
+    ui.global::<Nav>().set_scroll_y(-120.0);
+    check("glide-to-counter-strike")?;
+    // Theme fades.
+    ui.global::<Theme>().set_light(true);
+    check("theme-to-light")?;
+    open("Hollow Knight");
+    ui.global::<Nav>().set_scroll_y(-120.0);
+    check("light-glide-to-hollow-knight")?;
+    ui.global::<Theme>().set_light(false);
+    check("theme-to-dark")?;
+    // Sidebar toggles: the tabs slide over other parts of the page.
+    ui.global::<Nav>().set_collapsed(false);
+    check("sidebar-expand")?;
+    open("Neon White");
+    ui.global::<Nav>().set_scroll_y(-120.0);
+    ui.global::<Nav>().set_collapsed(true);
+    check("sidebar-collapse")?;
+    // Back to Settings.
+    ui.global::<Nav>().set_page(2);
+    ui.global::<Nav>().set_scroll_y(0.0);
+    check("page-to-settings")?;
+    ui.hide()?;
+    Ok(())
+}
+
+pub fn run(dir: &Path) -> anyhow::Result<()> {
+    install_platform(dir)?;
+
+    let (ui, state) = crate::build_ui()?;
+    state.borrow_mut().design_picks();
+    state::apply(&state, &ui);
+    ui.show()?;
+    // Park the pointer outside everything.
+    let park = |ui: &AppWindow| pointer(ui, 5000.0, 5000.0);
+    park(&ui);
+
+    // The four pages at the design's sizes.
+    resize(&ui, 1440, 1080);
+    page(&ui, 0, false);
+    save(dir, "home", &ui)?;
+    resize(&ui, 1440, 1480);
+    page(&ui, 1, false);
+    save(dir, "library", &ui)?;
+    resize(&ui, 1440, 1080);
+    page(&ui, 2, false);
+    save(dir, "settings", &ui)?;
+
+    // Open Balatro by clicking its sidebar row (rows start at y = 164).
+    resize(&ui, 1440, 1000);
+    page(&ui, 0, false);
+    click(&ui, 120.0, 164.0 + 20.0);
+    advance(50);
+    park(&ui);
+    println!(
+        "clicked Balatro: page {} detail {:?}",
+        ui.global::<Nav>().get_page(),
+        ui.global::<Store>().get_detail().item.name
+    );
+    // A real window draws a frame here; without it, items created by the model
+    // reset have never evaluated their animated properties, and jump.
+    save(dir, "game-expanded", &ui)?;
+    // Collapse with a real click on the toggle (x 220..264, y 72..116).
+    click(&ui, 242.0, 94.0);
+    advance(150);
+    park(&ui);
+    println!("sidebar mid-animation: {}px", ui.get_sidebar_width());
+    save(dir, "game-collapsing", &ui)?;
+    advance(400);
+    println!("sidebar collapsed: {}px", ui.get_sidebar_width());
+    save(dir, "game", &ui)?;
+
+    // States: favorite on, mode menu, cloud menu.
+    ui.global::<Store>().invoke_toggle_favorite();
+    ui.set_mode_open(true);
+    advance(300);
+    save(dir, "game-mode-menu", &ui)?;
+    ui.set_mode_open(false);
+    ui.set_cloud_open(true);
+    advance(300);
+    save(dir, "game-cloud-menu", &ui)?;
+    ui.set_cloud_open(false);
+    ui.global::<Store>().set_running(true);
+    ui.global::<Store>().set_running_id(state.borrow().id_of(0));
+    advance(300);
+    save(dir, "game-running", &ui)?;
+    ui.global::<Store>().set_running(false);
+
+    // The button gallery, next to `Buttons.png`.
+    resize(&ui, 1440, 1100);
+    page(&ui, 4, true);
+    save(dir, "buttons", &ui)?;
+
+    // Hovers on the home page: PLAY (pinned), a card and a sidebar row (real pointer).
+    resize(&ui, 1440, 1080);
+    page(&ui, 0, false);
+    ui.set_force_play(1);
+    ui.set_force_nav(1);
+    pointer(&ui, 400.0, 660.0);
+    advance(400);
+    save(dir, "home-hover", &ui)?;
+    ui.set_force_play(-1);
+    ui.set_force_nav(-1);
+    pointer(&ui, 120.0, 268.0);
+    advance(300);
+    save(dir, "home-hover-sidebar", &ui)?;
+    park(&ui);
+
+    // Library: favorites now shows Balatro on home; sort menu via a real click.
+    resize(&ui, 1440, 1480);
+    page(&ui, 1, false);
+    click(&ui, 1440.0 - 40.0 - 60.0, 64.0 + 16.0 + 34.0);
+    advance(300);
+    save(dir, "library-sort-menu", &ui)?;
+    click(
+        &ui,
+        1440.0 - 40.0 - 120.0,
+        64.0 + 16.0 + 34.0 + 22.0 + 8.0 + 6.0 + 60.0,
+    );
+    advance(300);
+    park(&ui);
+    println!(
+        "sorted descending: {}",
+        ui.global::<Store>().get_sort_descending()
+    );
+    // Filter on a tag by clicking the "Co-op" chip.
+    click(&ui, 524.0, 195.0);
+    advance(300);
+    save(dir, "library-filtered", &ui)?;
+    println!(
+        "after clicking a chip: {} games",
+        ui.global::<Store>().get_library_games().row_count()
+    );
+
+    resize(&ui, 1440, 1080);
+    page(&ui, 0, false);
+    save(dir, "home-favorites", &ui)?;
+
+    // Contrast: collapsed rail, so the nav labels sit over the page. The
+    // library has little bright art; Stardew Valley's hero is sky.
+    resize(&ui, 1440, 640);
+    ui.global::<Store>().invoke_set_sort(true);
+    ui.global::<Store>().invoke_chip_clicked(Chip {
+        label: "All tags".into(),
+        selected: false,
+        more: false,
+    });
+    page(&ui, 1, true);
+    scan_scroll(&ui, dir, "contrast-library")?;
+    let portal = state
+        .borrow()
+        .index_of("Stardew Valley")
+        .map(|i| state.borrow().id_of(i));
+    if let Some(id) = portal {
+        ui.global::<Store>().invoke_open_game(id);
+        advance(400);
+        println!(
+            "stardew page: max scroll {} library games {}",
+            ui.get_max_scroll(),
+            ui.global::<Store>().get_library_games().row_count()
+        );
+        scan_scroll(&ui, dir, "contrast-stardew")?;
+    }
+
+    details(&ui, dir)?;
+    light(&ui, dir)?;
+    splash(dir)?;
+    ui.hide()?;
+    Ok(())
+}
+
+/// Close-ups: the logo (open and on the rail), the expanded sidebar, the nav
+/// tabs and the settings title.
+fn details(ui: &AppWindow, dir: &Path) -> anyhow::Result<()> {
+    resize(ui, 1440, 1080);
+    page(ui, 0, false);
+    save_crop(dir, "logo", ui.window(), (0, 0, 104, 64))?;
+    save_crop(dir, "sidebar-expanded", ui.window(), (0, 0, 300, 700))?;
+    page(ui, 2, false);
+    save_crop(dir, "nav-tabs", ui.window(), (0, 0, 520, 64))?;
+    save_crop(dir, "settings-title", ui.window(), (280, 64, 640, 110))?;
+    page(ui, 0, true);
+    save_crop(dir, "logo-rail", ui.window(), (0, 0, 72, 64))?;
+    Ok(())
+}
+
+/// Every page in the light theme, switched by clicking its card in Settings.
+fn light(ui: &AppWindow, dir: &Path) -> anyhow::Result<()> {
+    resize(ui, 1440, 1080);
+    page(ui, 2, false);
+    // The Light card: second theme card of the Appearance panel.
+    click(ui, 730.0, 350.0);
+    // Past the theme cross-fade (`BackdropMetrics.duration`).
+    advance(300);
+    advance(300);
+    pointer(ui, 5000.0, 5000.0);
+    println!(
+        "clicked the Light card: light = {}",
+        ui.global::<Theme>().get_light()
+    );
+    save(dir, "light-settings", ui)?;
+    page(ui, 0, false);
+    save(dir, "light-home", ui)?;
+    resize(ui, 1440, 1480);
+    page(ui, 1, false);
+    save(dir, "light-library", ui)?;
+    resize(ui, 1440, 1000);
+    if let Some(game) = ui.global::<Store>().get_library_games().row_data(0) {
+        ui.global::<Store>().invoke_open_game(game.id);
+    }
+    page(ui, 3, false);
+    save(dir, "light-game", ui)?;
+    ui.set_mode_open(true);
+    advance(300);
+    save(dir, "light-game-mode-menu", ui)?;
+    ui.set_mode_open(false);
+    resize(ui, 1440, 1100);
+    page(ui, 4, true);
+    save(dir, "light-buttons", ui)?;
+    ui.global::<Theme>().set_light(false);
+    advance(16);
+    Ok(())
+}
+
+/// The launch animation at several points, and a click that skips it.
+fn splash(dir: &Path) -> anyhow::Result<()> {
+    let splash = SplashWindow::new()?;
+    splash.show()?;
+    splash.window().set_size(PhysicalSize::new(800, 450));
+    advance(16);
+    for t in [0.06, 0.14, 0.22, 0.32, 0.38, 0.50, 0.66, 0.85, 0.91, 1.0] {
+        splash.set_t(t);
+        advance(16);
+        let name = format!("splash-{:03}", (t * 100.0).round() as u32);
+        let pixels = snapshot(splash.window())?;
+        write_png(&dir.join(format!("{name}.png")), &pixels)?;
+        if t >= 1.0 {
+            // Transparent window: the rounded corners must be see-through.
+            let corner = pixels.as_slice()[0].a;
+            let center = pixels.as_slice()[(225 * 800 + 400) as usize].a;
+            println!("splash corners alpha {corner}, center alpha {center}");
+        }
+    }
+    let skipped = Rc::new(Cell::new(false));
+    splash.on_skip({
+        let skipped = skipped.clone();
+        move || skipped.set(true)
+    });
+    let position = LogicalPosition::new(400.0, 225.0);
+    let button = PointerEventButton::Left;
+    let window = splash.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    println!("splash click skips: {}", skipped.get());
+    splash.hide()?;
+    Ok(())
+}
+
+/// Scrolls the page step by step, sampling the nav backdrop at each step, then
+/// renders the brightest and the darkest positions.
+fn scan_scroll(ui: &AppWindow, dir: &Path, prefix: &str) -> anyhow::Result<()> {
+    let nav = ui.global::<Nav>();
+    let max_scroll = ui.get_max_scroll();
+    let mut brightest = (0.0_f32, f32::MIN);
+    let mut darkest = (0.0_f32, f32::MAX);
+    let mut offset = 0.0;
+    let mut sampling_total = Duration::ZERO;
+    let mut samples = 0_u32;
+    while offset <= max_scroll {
+        nav.set_scroll_y(-offset);
+        let sample = contrast::update(ui)?;
+        sampling_total += sample.snapshot;
+        samples += 1;
+        let low = sample.luminance.iter().copied().fold(f32::MAX, f32::min);
+        let high = sample.luminance.iter().copied().fold(f32::MIN, f32::max);
+        if low > brightest.1 {
+            brightest = (offset, low);
+        }
+        if high < darkest.1 {
+            darkest = (offset, high);
+        }
+        offset += 8.0;
+    }
+    println!(
+        "scan: {samples} samplings, mean {:?} each; brightest at {} ({:.3}), darkest at {} ({:.3})",
+        sampling_total / samples.max(1),
+        brightest.0,
+        brightest.1,
+        darkest.0,
+        darkest.1
+    );
+    for (name, offset) in [
+        (format!("{prefix}-bright"), brightest.0),
+        (format!("{prefix}-dark"), darkest.0),
+    ] {
+        nav.set_scroll_y(-offset);
+        let sample = contrast::update(ui)?;
+        advance(300);
+        println!(
+            "{name} (scroll {offset}): luminance {:.3?} -> dark text {:?}",
+            sample.luminance,
+            [
+                ui.get_home_dark(),
+                ui.get_library_dark(),
+                ui.get_settings_dark()
+            ]
+        );
+        save(dir, &name, ui)?;
+    }
+    Ok(())
+}
+
+fn crop(
+    pixels: &SharedPixelBuffer<Rgba8Pixel>,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut out = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
+    let source = pixels.as_slice();
+    for (row, chunk) in out.make_mut_slice().chunks_mut(width as usize).enumerate() {
+        let start = ((y + row as u32) * pixels.width() + x) as usize;
+        chunk.copy_from_slice(&source[start..start + width as usize]);
+    }
+    out
+}
+
+fn write_png(path: &Path, pixels: &SharedPixelBuffer<Rgba8Pixel>) -> anyhow::Result<()> {
+    let file = std::fs::File::create(path).with_context(|| path.display().to_string())?;
+    let mut encoder = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        pixels.width(),
+        pixels.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(pixels.as_bytes())?;
+    writer.finish()?;
+    Ok(())
+}

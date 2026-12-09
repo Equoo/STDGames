@@ -1,0 +1,260 @@
+// The game list: a 280px column with search, collapsing into a 72px rail
+// of tiles (the art direction's GamePage mockup). Rows morph into tiles over 300 ms.
+
+import { Theme, GameItem, Store } from "theme.slint";
+import { Slash, Icon, SlashButton, ButtonKind } from "widgets.slint";
+
+export global Nav {
+    // 0 home, 1 library, 2 settings, 3 game page, 4 button gallery.
+    in-out property <int> page: 0;
+    in-out property <bool> collapsed;
+    in-out property <length> scroll-y;
+    callback backdrop-changed();
+}
+
+export global SidebarMetrics {
+    out property <length> expanded: 280px;
+    out property <length> rail: 72px;
+    out property <duration> duration: 300ms;
+}
+
+component Entry inherits Rectangle {
+    in property <GameItem> game;
+    in property <bool> collapsed;
+    in property <bool> selected;
+    in property <bool> running;
+    in property <int> force: -1;
+    callback clicked();
+    property <bool> hovered: root.force == 1 || (root.force == -1 && touch.has-hover);
+    property <float> open: root.collapsed ? 0 : 1;
+    animate open { duration: SidebarMetrics.duration; easing: ease-in-out; }
+
+    // Expanded row background.
+    Rectangle {
+        x: 20px;
+        width: max(0px, parent.width - 36px);
+        background: root.hovered ? Theme.ink.with-alpha(0.06) : transparent;
+        animate background { duration: 150ms; }
+        opacity: root.open;
+    }
+
+    // The selection bar: full row height in the list, 28px beside a tile.
+    Rectangle {
+        x: 4px + 16px * root.open;
+        width: 4px - 1px * root.open;
+        height: 28px + (parent.height - 28px) * root.open;
+        border-radius: 2px * (1 - root.open);
+        background: root.selected ? Theme.bar-v : root.hovered ? (root.collapsed ? Theme.ink.with-alpha(0.16) : Theme.ink.with-alpha(0.35)) : transparent;
+    }
+
+    tile := Rectangle {
+        x: 14px + 21px * root.open;
+        width: 44px - 16px * root.open;
+        height: self.width;
+        border-radius: 4px;
+        clip: true;
+        background: root.game.tint;
+        // Rail tiles are dimmed until hovered or selected.
+        opacity: root.open > 0.5 || root.selected || root.hovered ? 1 : 0.55;
+        transform-scale: root.collapsed && root.hovered && !root.selected ? 1.06 : 1;
+        animate transform-scale, opacity { duration: 150ms; }
+
+        if root.game.has-art: Image {
+            width: 100%;
+            height: 100%;
+            source: root.game.art;
+            image-fit: cover;
+        }
+        // Initials only when there is no art.
+        if !root.game.has-art: Text {
+            text: root.game.initials;
+            font-size: 10px;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            border-radius: 4px;
+            border-width: 2px;
+            border-color: root.selected ? Theme.pink : root.hovered && root.collapsed ? Theme.ink.with-alpha(0.35) : transparent;
+        }
+    }
+
+    if root.running: Rectangle {
+        x: tile.x + tile.width - 14px;
+        y: tile.y + tile.height - 14px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: #4ADE80;
+        border-width: 2px;
+        border-color: Theme.bg;
+    }
+
+    Text {
+        x: 75px;
+        width: max(0px, parent.width - self.x - 26px);
+        text: root.game.name;
+        font-size: 14px;
+        color: root.hovered || root.selected ? Theme.strong : Theme.text-soft;
+        vertical-alignment: center;
+        overflow: elide;
+        opacity: root.open;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <string> selected-id;
+    in property <length> header-height: 64px;
+    // Hover pinned on one row, for snapshots.
+    in property <int> force-hover-row: -1;
+    out property <bool> collapsed: Nav.collapsed;
+
+    property <float> open: Nav.collapsed ? 0 : 1;
+    animate open { duration: SidebarMetrics.duration; easing: ease-in-out; }
+
+    width: Nav.collapsed ? SidebarMetrics.rail : SidebarMetrics.expanded;
+    animate width { duration: SidebarMetrics.duration; easing: ease-in-out; }
+    clip: true;
+
+    // The rail's own backdrop.
+    Rectangle {
+        background: Theme.bg.with-alpha(0.55);
+        opacity: 1 - root.open;
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            background: Theme.ink.with-alpha(0.06);
+        }
+    }
+
+    // Search field (`.srch`), fading out with the list.
+    search := Rectangle {
+        x: 20px;
+        y: root.header-height + 8px;
+        width: SidebarMetrics.expanded - 20px - 16px - 44px - 8px;
+        height: 44px;
+        opacity: root.open;
+        visible: self.opacity > 0.01;
+        property <bool> focused: input.has-focus;
+        Slash {
+            slant: 10px;
+            fill: search.focused ? rgba(211, 80, 120, 0.07) : Theme.ink.with-alpha(0.03);
+        }
+
+        Rectangle {
+            y: 0;
+            x: 10px;
+            height: 1px;
+            background: search.focused ? Theme.pink : Theme.ink.with-alpha(0.12);
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            x: 0;
+            width: parent.width - 10px;
+            height: 1px;
+            background: search.focused ? Theme.pink : Theme.ink.with-alpha(0.12);
+        }
+
+        Icon {
+            x: 14px;
+            source: @image-url("assets/icons/search.svg");
+            size: 16px;
+            colorize: search.focused ? Theme.pink-text : Theme.text-muted;
+        }
+
+        input := TextInput {
+            x: 40px;
+            width: parent.width - 54px;
+            font-size: 14px;
+            color: Theme.text;
+            vertical-alignment: center;
+            single-line: true;
+            edited => {
+                Store.search(self.text);
+            }
+        }
+
+        if input.text == "": Text {
+            x: input.x;
+            text: "Search \{Store.game-count} games";
+            font-size: 14px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    // Collapse / expand: moves from the search row into the rail.
+    toggle := SlashButton {
+        kind: ButtonKind.icon;
+        x: 14px + (SidebarMetrics.expanded - 16px - 44px - 14px) * root.open;
+        y: root.header-height + 8px * root.open;
+        slant: 8px;
+        icon: @image-url("assets/icons/chevron-left.svg");
+        icon-size: 16px;
+        transform-rotation: 180deg * (1 - root.open);
+        clicked => {
+            Nav.collapsed = !Nav.collapsed;
+        }
+    }
+
+    // "ALL GAMES   21"
+    HorizontalLayout {
+        x: 30px;
+        y: root.header-height + 8px + 44px + 14px + 6px;
+        width: SidebarMetrics.expanded - 30px - 26px;
+        height: 14px;
+        opacity: root.open;
+        Text {
+            text: "ALL GAMES";
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1.1px;
+            color: Theme.text-muted;
+        }
+
+        Text {
+            text: Store.game-count;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1.1px;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+        }
+    }
+
+    // Rows (40px + 2px gap) or tiles (44px + 10px gap).
+    property <length> pitch: 54px - 12px * root.open;
+    property <length> row-height: 44px - 4px * root.open;
+    list := Flickable {
+        x: 0;
+        y: root.header-height + 60px + 40px * root.open;
+        width: root.width;
+        height: root.height - self.y;
+        content-height: Store.sidebar-games.length * root.pitch + 24px;
+        for game[i] in Store.sidebar-games: Entry {
+            x: 0;
+            y: i * root.pitch;
+            width: root.width;
+            height: root.row-height;
+            game: game;
+            collapsed: Nav.collapsed;
+            selected: Nav.page == 3 && game.id == root.selected-id;
+            running: Store.running && game.id == Store.running-id;
+            force: i == root.force-hover-row ? 1 : -1;
+            clicked => {
+                Store.open-game(game.id);
+            }
+        }
+    }
+}
