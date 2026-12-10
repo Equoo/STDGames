@@ -10,7 +10,8 @@ use stdg_core::{ConfigError, CoreError, Layer, LayerId, LayerRef, ResolvedConfig
 use stdg_layers_compat::{ProtonLayer, WineLayer};
 use stdg_layers_runtime::{PressureVesselLayer, PressureVesselVariant};
 use stdg_layers_sandbox::{
-    ContyLayer, SandboxLevel, USERNS_ENV, UserNs, fusermount_is_setuid_root, parse_userns_flag,
+    ContyLayer, RemoteMount, SandboxLevel, USERNS_ENV, UserNs, fusermount_is_setuid_root,
+    parse_userns_flag,
 };
 use stdg_layers_steamapi::{
     Arch, EpicLayer, LibReplace, Platform, ReplaceKind, SteamApiNativeLayer, SteamApiReplaceLayer,
@@ -39,7 +40,7 @@ pub fn build_registry() -> Registry {
     registry.register_runner(Box::new(WindowsRunner));
     registry.register_runner(Box::new(EmulatorRunner::new(emulator_manifests())));
 
-    register(&mut registry, "conty", |r, _| {
+    register(&mut registry, "conty", |r, c| {
         let sandbox_level = r
             .param("sandbox_level")
             .map(|s| {
@@ -72,6 +73,8 @@ pub fn build_registry() -> Registry {
                         .collect()
                 })
                 .unwrap_or_default(),
+            remote_mounts: remote_mounts(&c.root)?,
+            sshfs_path: r.param("sshfs_path").map(PathBuf::from),
         }))
     });
 
@@ -339,6 +342,37 @@ fn steam_cloud(c: &ResolvedConfig) -> Result<Option<Arc<dyn CloudSync>>, String>
         .ok_or("`[saves] steam_cloud` needs the game's numeric `app_id`")?;
     let login = Login::default_path().ok_or("no home dir for the Steam login")?;
     Ok(Some(Arc::new(SteamCloud { app, login })))
+}
+
+/// The sshfs storages of `defaults/global.toml` that `root` lies in: the
+/// game runs from their mount.
+fn remote_mounts(root: &Path) -> Result<Vec<RemoteMount>, CoreError> {
+    let global =
+        crate::defaults::load_global_defaults().map_err(|e| ConfigError::InvalidValue {
+            field: "storage",
+            reason: format!("{e:#}"),
+        })?;
+    let env = |name: &str| std::env::var(name).ok();
+    let known_hosts =
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".ssh").join("known_hosts"));
+    let mut mounts = Vec::new();
+    for (name, spec) in &global.storage {
+        let Some(sshfs) = &spec.sshfs else { continue };
+        let Some(mountpoint) = stdg_plan::pick_storage(spec, &env) else {
+            continue;
+        };
+        if root.starts_with(&mountpoint) {
+            mounts.push(RemoteMount {
+                storage: name.clone(),
+                mountpoint,
+                source: sshfs.source(),
+                port: sshfs.port,
+                identity: sshfs.identity_path(&env),
+                known_hosts: known_hosts.clone(),
+            });
+        }
+    }
+    Ok(mounts)
 }
 
 /// `STDG_CONTY_USERNS` when set, else on unless fusermount is setuid root.

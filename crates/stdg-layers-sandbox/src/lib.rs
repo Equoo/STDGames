@@ -1,5 +1,9 @@
 //! Sandbox slot: wraps the command in [Conty](https://github.com/Kron4ek/Conty).
 
+mod remote;
+
+pub use remote::{RemoteMount, resolve_sshfs};
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -150,6 +154,11 @@ pub struct ContyLayer {
     /// Host dirs bound whole when they exist (e.g. `/goinfre`); the image needs
     /// an empty dir there, as its root is read-only.
     pub host_dirs: Vec<PathBuf>,
+    /// Remote storages the game runs from, mounted with sshfs: on the host
+    /// before the launch, or in the game's namespace with `userns`.
+    pub remote_mounts: Vec<RemoteMount>,
+    /// sshfs executable; looked up on `PATH` when `None` or missing.
+    pub sshfs_path: Option<PathBuf>,
 }
 
 impl ContyLayer {
@@ -163,6 +172,8 @@ impl ContyLayer {
             data_dir: None,
             userns: None,
             host_dirs: Vec::new(),
+            remote_mounts: Vec::new(),
+            sshfs_path: None,
         }
     }
 
@@ -176,6 +187,8 @@ impl ContyLayer {
             data_dir: None,
             userns: None,
             host_dirs: Vec::new(),
+            remote_mounts: Vec::new(),
+            sshfs_path: None,
         }
     }
 
@@ -234,6 +247,21 @@ impl Layer for ContyLayer {
             return Err(Diagnostic::error("unshare was not found on PATH")
                 .with_hint("install util-linux, or remove `userns`"));
         }
+        if let Some(mount) = self.remote_mounts.first() {
+            if resolve_sshfs(self.sshfs_path.as_deref()).is_none() {
+                return Err(Diagnostic::error(format!(
+                    "sshfs was not found, and storage `{}` is mounted with it",
+                    mount.storage
+                ))
+                .with_hint(
+                    "install sshfs, or build a static one with tools/build-sshfs.sh and point `sshfs_path` at it",
+                ));
+            }
+            if find_on_path("ssh").is_none() {
+                return Err(Diagnostic::error("ssh was not found on PATH")
+                    .with_hint("install the OpenSSH client: sshfs runs it"));
+            }
+        }
         Ok(())
     }
 
@@ -244,6 +272,20 @@ impl Layer for ContyLayer {
                 layer: self.id(),
                 reason: format!("could not create {}: {e}", dir.display()),
             })?;
+            // Without `userns`, fusermount can mount on the host: mount now,
+            // and keep it for the next launch. With it, `wrap` mounts.
+            if self.userns.is_none() && !self.remote_mounts.is_empty() {
+                let sshfs = resolve_sshfs(self.sshfs_path.as_deref())
+                    .unwrap_or_else(|| PathBuf::from("sshfs"));
+                for mount in &self.remote_mounts {
+                    mount
+                        .mount_on_host(&sshfs)
+                        .map_err(|reason| CoreError::LayerFailure {
+                            layer: self.id(),
+                            reason,
+                        })?;
+                }
+            }
         }
         Ok(Box::new(StatusDir(dir)))
     }
@@ -256,6 +298,16 @@ impl Layer for ContyLayer {
             spec.push_arg_literal("--map-root-user");
             spec.push_arg_literal("--mount");
             spec.push_arg_literal("--");
+            // Remote storages are mounted in this namespace, before Conty
+            // (which sees them), and unmounted after it.
+            if !self.remote_mounts.is_empty() {
+                let sshfs = resolve_sshfs(self.sshfs_path.as_deref())
+                    .unwrap_or_else(|| PathBuf::from("sshfs"));
+                spec.push_arg_literal("/bin/sh");
+                spec.push_arg_literal("-c");
+                spec.push_arg_literal(remote::namespace_script(&sshfs, &self.remote_mounts));
+                spec.push_arg_literal("stdg-remote");
+            }
             spec.push_arg_path(PathValue::Host(conty));
             spec.set_env_literal("ALLOW_ROOT", "1");
             spec

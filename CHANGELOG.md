@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Remote games over sshfs: a `[storage.NAME]` with `sshfs = { host, port,
+  user, path, identity }` is mounted read-only from an SSH server (the
+  serverfs container), and games with their `root` in it run from there
+  without being installed. Mounted on the host when `fusermount3` is setuid
+  root, else in the game's own user namespace in front of Conty.
+  `tools/build-sshfs.sh` builds a static sshfs for machines without one.
 - Games from the game server (`stdg-download`): `install = { game = "..." }`
   in a game config and `[download]` in `defaults/global.toml`. Launches
   install or update first. Updates only download changed chunks, an

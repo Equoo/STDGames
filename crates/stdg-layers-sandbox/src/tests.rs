@@ -491,6 +491,73 @@ fn two_writable_overlays_on_one_dir_are_an_error() {
 }
 
 #[test]
+fn with_userns_remote_storages_are_mounted_in_front_of_conty() {
+    let ctx = test_ctx(PathBuf::from("/mnt/remote/game"));
+    let layer = ContyLayer {
+        userns: Some(UserNs {
+            uid: 1000,
+            gid: 100,
+        }),
+        remote_mounts: vec![crate::RemoteMount {
+            storage: "remote".into(),
+            mountpoint: PathBuf::from("/mnt/remote"),
+            source: "std@games.lan:".into(),
+            port: 2222,
+            identity: None,
+            known_hosts: None,
+        }],
+        sshfs_path: Some(PathBuf::from("/opt/sshfs")),
+        ..ContyLayer::at(PathBuf::from("/opt/conty.sh"))
+    };
+    let spec = layer
+        .wrap(
+            CommandSpec::new(PathValue::Host(PathBuf::from("/game/bin"))),
+            &ctx,
+        )
+        .expect("wrap ok")
+        .into_command();
+    let args: Vec<String> = spec.args.iter().map(ArgValue::render).collect();
+    assert_eq!(
+        args[..5],
+        ["--map-root-user", "--mount", "--", "/bin/sh", "-c"]
+    );
+    // sshfs is not at /opt/sshfs here: whatever is found, or plain `sshfs`.
+    assert!(
+        args[5].contains("'std@games.lan:' '/mnt/remote' || {"),
+        "{}",
+        args[5]
+    );
+    assert!(args[5].contains("\"$@\""), "{}", args[5]);
+    assert!(args[5].contains("umount '/mnt/remote'"), "{}", args[5]);
+    assert_eq!(args[6..8], ["stdg-remote", "/opt/conty.sh"]);
+}
+
+#[test]
+fn without_remote_storages_userns_runs_conty_directly() {
+    let ctx = test_ctx(PathBuf::from("/nonexistent-game-root"));
+    let layer = ContyLayer {
+        userns: Some(UserNs { uid: 1, gid: 1 }),
+        ..ContyLayer::at(PathBuf::from("/opt/conty.sh"))
+    };
+    let args: Vec<String> = layer
+        .wrap(
+            CommandSpec::new(PathValue::Host(PathBuf::from("/game/bin"))),
+            &ctx,
+        )
+        .expect("wrap ok")
+        .into_command()
+        .args
+        .iter()
+        .map(ArgValue::render)
+        .collect();
+    assert_eq!(
+        args[..4],
+        ["--map-root-user", "--mount", "--", "/opt/conty.sh"]
+    );
+    assert!(!args.iter().any(|a| a == "stdg-remote"));
+}
+
+#[test]
 fn existing_host_dirs_are_bound_whole() {
     let dir = tempfile::tempdir().expect("tempdir");
     let ctx = test_ctx(PathBuf::from("/nonexistent-game-root"));

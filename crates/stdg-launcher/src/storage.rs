@@ -114,7 +114,13 @@ pub fn report() -> anyhow::Result<StorageReport> {
         let usage = path.map(|path| {
             picked.push(path.clone());
             Usage {
-                size: dir_size(&path),
+                // A remote mount is not walked: that would read the whole
+                // server over SSH.
+                size: if spec.sshfs.is_some() {
+                    0
+                } else {
+                    dir_size(&path)
+                },
                 path,
             }
         });

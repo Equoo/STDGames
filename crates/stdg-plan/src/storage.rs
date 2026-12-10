@@ -17,10 +17,54 @@ pub struct StorageSpec {
     pub writable: bool,
     /// `stdgames storage` warns above this many MB.
     pub warn_above_mb: Option<u64>,
+    /// A remote dir mounted with sshfs at the picked candidate, which is
+    /// then only the mountpoint: games run from it without being installed.
+    pub sshfs: Option<SshfsSpec>,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// `sshfs = { ... }` of a `[storage.NAME]`: the SSH server sharing games
+/// (e.g. the serverfs container).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SshfsSpec {
+    /// Server name or address.
+    pub host: String,
+    /// SSH port.
+    #[serde(default = "ssh_port")]
+    pub port: u16,
+    /// Login; the SSH default when unset.
+    pub user: Option<String>,
+    /// Remote dir; empty is the login's start dir.
+    #[serde(default)]
+    pub path: String,
+    /// Private key; `~` and `${env:...}` are expanded.
+    pub identity: Option<String>,
+}
+
+fn ssh_port() -> u16 {
+    22
+}
+
+impl SshfsSpec {
+    /// `user@host:path`, as sshfs takes it.
+    pub fn source(&self) -> String {
+        match &self.user {
+            Some(user) => format!("{user}@{}:{}", self.host, self.path),
+            None => format!("{}:{}", self.host, self.path),
+        }
+    }
+
+    /// `identity` expanded; `None` when unset or when it does not expand.
+    pub fn identity_path(&self, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+        self.identity
+            .as_deref()
+            .and_then(|i| expand_env(i, env))
+            .map(PathBuf::from)
+    }
 }
 
 /// Resolves names on first use and remembers them.
@@ -70,7 +114,7 @@ pub fn pick(spec: &StorageSpec, env: &dyn Fn(&str) -> Option<String>) -> Option<
         .iter()
         .filter_map(|c| expand_env(c, env))
         .map(PathBuf::from)
-        .find(|p| usable(p, spec.writable))
+        .find(|p| usable(p, spec))
 }
 
 /// `~` and `${env:NAME}` only; `None` when a variable is unset or empty.
@@ -93,8 +137,12 @@ fn expand_env(input: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<Strin
     Path::new(&out).is_absolute().then_some(out)
 }
 
-fn usable(path: &Path, writable: bool) -> bool {
-    if !writable {
+fn usable(path: &Path, spec: &StorageSpec) -> bool {
+    // A mountpoint: it only has to exist, and may hold a read-only mount.
+    if spec.sshfs.is_some() {
+        return std::fs::create_dir_all(path).is_ok();
+    }
+    if !spec.writable {
         return path.is_dir();
     }
     if std::fs::create_dir_all(path).is_err() {
@@ -115,6 +163,7 @@ mod tests {
             warn_above_mb: None,
             candidates: candidates.iter().map(|c| (*c).to_string()).collect(),
             writable,
+            sshfs: None,
         }
     }
 

@@ -236,6 +236,37 @@ stdgames download serve     # share until stopped; examples/session/stdgames-sha
   that fails or sends bad data is dropped, and its chunks come from the game
   server.
 
+## Remote games over sshfs
+
+Games can also run straight from a server's disk, without being installed:
+a storage with `sshfs = { ... }` in `defaults/global.toml` is mounted
+read-only from an SSH server (e.g. the
+[serverfs](https://github.com/5TDGames/sshServerFS) container, with its
+read-only `std` user), and a game points into it:
+
+```toml
+# defaults/global.toml
+[storage.remote]
+candidates = ["/goinfre/${env:USER}/stdgames-remote"]   # the mountpoint
+sshfs = { host = "games.example.org", port = 2222, user = "std", identity = "~/.ssh/id_ed25519" }
+
+# games/GAME.toml
+root = "${storage.remote}/GAME"
+```
+
+Keep the mountpoint under a Conty `host_dirs` entry so the game sees it.
+The game's save overlay makes its dir writable, the writes staying local.
+
+When `fusermount3` is setuid root, the share is mounted on the host before
+the launch and stays mounted. Otherwise (as for Conty, see above) FUSE only
+mounts inside a user namespace: the share is mounted in the game's own
+namespace, in front of Conty, and unmounted when it exits.
+
+Logins use the key only (no prompt); a new server is trusted on first use
+and kept in `~/.ssh/known_hosts`. sshfs runs the host's `ssh`. Without
+sshfs on the machine, `tools/build-sshfs.sh` builds a static one with
+Docker into `examples/sshfs`, the Conty layer's default `sshfs_path`.
+
 ## Game server
 
 `stdgames-server` publishes installed game folders and serves them to the

@@ -21,8 +21,10 @@
 # game explicitly overrides the Supervision slot itself.
 # `data_dir` moves Conty's overlays and NVIDIA driver copy out of
 # ~/.local/share/Conty (conty-games images only).
+# `sshfs_path` mounts `sshfs` storages (sshfs on PATH when it is missing;
+# tools/build-sshfs.sh builds a static one there).
 baseline_layers = [
-	{ id = "conty", params = { conty_path = "${launcher.cwd}/examples/conty.sh", host_dirs = "/goinfre,/sgoinfre", data_dir = "${storage.scratch}/conty" } },
+	{ id = "conty", params = { conty_path = "${launcher.cwd}/examples/conty.sh", sshfs_path = "${launcher.cwd}/examples/sshfs", host_dirs = "/goinfre,/sgoinfre", data_dir = "${storage.scratch}/conty" } },
 	{ id = "cgroup" },
 ]
 
@@ -62,3 +64,11 @@ writable = false
 [storage.data]
 candidates = ["${env:XDG_DATA_HOME}/stdgames", "~/.local/share/stdgames"]
 warn_above_mb = 200
+# A server's games, played from it without installing (the serverfs
+# container): `root = "${storage.remote}/GAME"`. The candidate is the
+# mountpoint; keep it under a Conty `host_dirs` entry so the game sees it.
+# Mounted read-only with sshfs: on the host when fusermount3 is setuid root
+# (kept between launches), else in the game's own namespace (for its run).
+# [storage.remote]
+# candidates = ["/goinfre/${env:USER}/stdgames-remote", "/tmp/stdgames-${env:USER}-remote"]
+# sshfs = { host = "games.example.org", port = 2222, user = "std", identity = "~/.ssh/id_ed25519" }
