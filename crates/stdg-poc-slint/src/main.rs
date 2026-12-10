@@ -244,12 +244,17 @@ pub fn install_sampler(ui: &AppWindow, trace: bool) {
     // 550 ms: past the sidebar's 300 ms and the background's 450 ms
     // (`BackdropMetrics.duration`) animations.
     const SETTLE_TICKS: u32 = 11;
-    let dirty = Rc::new(Cell::new(true));
+    // A snapshot renders the whole window again on the UI thread (5 to 15 ms
+    // on an integrated GPU): taken every tick while the sidebar slides or the
+    // page scrolls, it made frames miss the vsync. So sample once things are
+    // still for QUIET_TICKS, not during the motion.
+    const QUIET_TICKS: u32 = 2;
+    let quiet = Rc::new(Cell::new(1));
     let settle = Rc::new(Cell::new(SETTLE_TICKS));
     ui.global::<Nav>().on_backdrop_changed({
-        let (dirty, settle) = (dirty.clone(), settle.clone());
+        let (quiet, settle) = (quiet.clone(), settle.clone());
         move || {
-            dirty.set(true);
+            quiet.set(QUIET_TICKS);
             settle.set(SETTLE_TICKS);
         }
     });
@@ -258,7 +263,9 @@ pub fn install_sampler(ui: &AppWindow, trace: bool) {
     timer.start(TimerMode::Repeated, TICK, move || {
         let trailing = settle.get() == 1;
         settle.set(settle.get().saturating_sub(1));
-        if !dirty.replace(false) && !trailing {
+        let still = quiet.get() == 1;
+        quiet.set(quiet.get().saturating_sub(1));
+        if !still && !trailing {
             return;
         }
         let Some(ui) = weak.upgrade() else { return };

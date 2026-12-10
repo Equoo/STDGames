@@ -103,10 +103,8 @@ export global Store {
     in property <[GameItem]> favorites;
     in property <GameItem> featured;
     in property <GameDetail> detail;
-    // Tag chips, wrapped by Rust into rows (Slint has no wrapping layout).
-    in property <[Chip]> chips-0;
-    in property <[Chip]> chips-1;
-    in property <[Chip]> chips-2;
+    // Tag chips; the library page wraps them.
+    in property <[Chip]> chips;
     in property <bool> sort-descending;
     in property <string> library-dir;
     in-out property <string> mode: "default";
@@ -125,8 +123,6 @@ export global Store {
     callback open-config();
     callback open-folder();
     callback rescan();
-    // The library's tag panel changed width: chips must wrap again.
-    callback chips-width(length);
     // Theme cards: the choice is kept in gui.toml. The new theme spreads
     // from (x, y), in window coordinates: the point clicked.
     callback set-theme(bool, length, length);

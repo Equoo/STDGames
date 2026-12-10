@@ -2,7 +2,7 @@
 // of tiles (the art direction's GamePage mockup). Rows morph into tiles over 300 ms.
 
 import { Theme, GameItem, Store } from "theme.slint";
-import { Slash, Icon, SlashButton, ButtonKind } from "widgets.slint";
+import { Slash, Icon, SlashButton, ButtonKind, NavMetrics } from "widgets.slint";
 
 export global Nav {
     // 0 home, 1 library, 2 settings, 3 game page, 4 button gallery.
@@ -18,6 +18,35 @@ export global SidebarMetrics {
     out property <duration> duration: 300ms;
 }
 
+// The hover sweep's shape: square where it starts, cut at an angle at its
+// end, like the buttons' slashes.
+component SweepShape inherits Path {
+    in property <length> slant: 12px;
+    property <length> cut: min(root.slant, root.width);
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: max(1px, self.width) / 1px;
+    viewbox-height: self.height / 1px;
+    fit: ImageFit.fill;
+    MoveTo {
+        x: 0;
+        y: 0;
+    }
+    LineTo {
+        x: root.width / 1px;
+        y: 0;
+    }
+    LineTo {
+        x: (root.width - root.cut) / 1px;
+        y: root.height / 1px;
+    }
+    LineTo {
+        x: 0;
+        y: root.height / 1px;
+    }
+    Close { }
+}
+
 component Entry inherits Rectangle {
     in property <GameItem> game;
     in property <bool> collapsed;
@@ -29,22 +58,37 @@ component Entry inherits Rectangle {
     property <float> open: root.collapsed ? 0 : 1;
     animate open { duration: SidebarMetrics.duration; easing: ease-in-out; }
 
-    // Expanded row background.
+    // Expanded row hover: a band sweeping from the row's start (the bar's
+    // edge) to its end.
+    property <float> sweep: root.hovered ? 1 : 0;
+    // Moves from the first frame, without the fast ease-out that covered
+    // most of the row at once nor a slow start that felt laggy.
+    animate sweep { duration: 300ms; easing: cubic-bezier(0.3, 0.1, 0.2, 1); }
+    // The band slides in under a clip rather than growing: its path keeps
+    // its size, so it is not rebuilt every frame.
     Rectangle {
         x: 20px;
         width: max(0px, parent.width - 36px);
-        background: root.hovered ? Theme.ink.with-alpha(0.06) : transparent;
-        animate background { duration: Theme.switching ? 0ms : 150ms; }
+        clip: true;
         opacity: root.open;
+        visible: root.sweep > 0.001 && root.open > 0.01;
+        SweepShape {
+            x: -self.width * (1 - root.sweep);
+            width: parent.width;
+            height: parent.height;
+            fill: Theme.ink.with-alpha(0.07);
+        }
     }
 
-    // The selection bar: full row height in the list, 28px beside a tile.
+    // The hover bar: full row height in the list, 28px beside a tile. The
+    // selected one is the sidebar's, sliding from row to row (`Sidebar`).
     Rectangle {
         x: 4px + 16px * root.open;
         width: 4px - 1px * root.open;
         height: 28px + (parent.height - 28px) * root.open;
         border-radius: 2px * (1 - root.open);
-        background: root.selected ? Theme.bar-v : root.hovered ? (root.collapsed ? Theme.ink.with-alpha(0.16) : Theme.ink.with-alpha(0.35)) : transparent;
+        background: !root.selected && root.hovered ? (root.collapsed ? Theme.ink.with-alpha(0.16) : Theme.ink.with-alpha(0.35)) : transparent;
+        animate background { duration: Theme.switching ? 0ms : 150ms; }
     }
 
     tile := Rectangle {
@@ -79,6 +123,7 @@ component Entry inherits Rectangle {
             border-radius: 4px;
             border-width: 2px;
             border-color: root.selected ? Theme.pink : root.hovered && root.collapsed ? Theme.ink.with-alpha(0.35) : transparent;
+            animate border-color { duration: Theme.switching ? 0ms : NavMetrics.duration; }
         }
     }
 
@@ -99,6 +144,7 @@ component Entry inherits Rectangle {
         text: root.game.name;
         font-size: 14px;
         color: root.hovered || root.selected ? Theme.strong : Theme.text-soft;
+        animate color { duration: Theme.switching ? 0ms : NavMetrics.duration; }
         vertical-alignment: center;
         overflow: elide;
         opacity: root.open;
@@ -118,6 +164,9 @@ export component Sidebar inherits Rectangle {
     // Hover pinned on one row, for snapshots.
     in property <int> force-hover-row: -1;
     out property <bool> collapsed: Nav.collapsed;
+    // The selected row in `Store.sidebar-games`, set by the rows themselves
+    // (a model has no lookup by id).
+    property <int> selected-index: 0;
 
     property <float> open: Nav.collapsed ? 0 : 1;
     animate open { duration: SidebarMetrics.duration; easing: ease-in-out; }
@@ -252,9 +301,37 @@ export component Sidebar inherits Rectangle {
             selected: Nav.page == 3 && game.id == root.selected-id;
             running: Store.running && game.id == Store.running-id;
             force: i == root.force-hover-row ? 1 : -1;
+            init => {
+                if self.selected {
+                    root.selected-index = i;
+                }
+            }
+            changed selected => {
+                if self.selected {
+                    root.selected-index = i;
+                }
+            }
             clicked => {
                 Store.open-game(game.id);
             }
+        }
+
+        // The selected row's bar, like the header's underline: one bar that
+        // slides to the new row, whatever opened the game. Hidden when the
+        // row is filtered out by the search or off the game page.
+        property <bool> bar-shown: Nav.page == 3 && root.selected-index >= 0 && root.selected-index < Store.sidebar-games.length && Store.sidebar-games[root.selected-index].id == root.selected-id;
+        property <float> bar-at: root.selected-index;
+        animate bar-at { duration: NavMetrics.duration; easing: cubic-bezier(0.65, 0, 0.35, 1); }
+        property <length> bar-height: 28px + (root.row-height - 28px) * root.open;
+        Rectangle {
+            x: 4px + 16px * root.open;
+            y: list.bar-at * root.pitch + (root.row-height - self.height) / 2;
+            width: 4px - 1px * root.open;
+            height: list.bar-height;
+            border-radius: 2px * (1 - root.open);
+            background: Theme.bar-v;
+            opacity: list.bar-shown ? 1 : 0;
+            animate opacity { duration: NavMetrics.duration; }
         }
     }
 }

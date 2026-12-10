@@ -5,30 +5,9 @@ import { SlashButton, ButtonKind, Panel, FilterChip } from "../widgets.slint";
 import { CardGrid } from "../cards.slint";
 import { ChoiceMenu } from "../menu.slint";
 
-component ChipRow inherits HorizontalLayout {
-    in property <[Chip]> chips;
-    spacing: 6px;
-    alignment: start;
-    for chip in root.chips: FilterChip {
-        text: chip.label;
-        selected: chip.selected;
-        more: chip.more;
-        clicked => {
-            Store.chip-clicked(chip);
-        }
-    }
-}
-
 export component LibraryPage inherits Rectangle {
     in property <length> avail;
     property <bool> sort-open;
-    property <length> chips-avail: root.avail - 40px - 72px - 16px;
-    changed chips-avail => {
-        Store.chips-width(self.chips-avail);
-    }
-    init => {
-        Store.chips-width(self.chips-avail);
-    }
 
     height: layout.preferred-height;
 
@@ -98,17 +77,19 @@ export component LibraryPage inherits Rectangle {
                     }
                 }
 
-                VerticalLayout {
-                    spacing: 6px;
-                    ChipRow {
-                        chips: Store.chips-0;
-                    }
-
-                    if Store.chips-1.length > 0: ChipRow {
-                        chips: Store.chips-1;
-                    }
-                    if Store.chips-2.length > 0: ChipRow {
-                        chips: Store.chips-2;
+                // Wraps into as many rows as the panel's width needs.
+                FlexboxLayout {
+                    horizontal-stretch: 1;
+                    spacing-horizontal: 6px;
+                    spacing-vertical: 6px;
+                    alignment: start;
+                    for chip in Store.chips: FilterChip {
+                        text: chip.label;
+                        selected: chip.selected;
+                        more: chip.more;
+                        clicked => {
+                            Store.chip-clicked(chip);
+                        }
                     }
                 }
             }

@@ -43,7 +43,6 @@ pub struct State {
     tag: Option<String>,
     all_tags: bool,
     search: String,
-    chips_width: f32,
     current: Option<usize>,
     featured: usize,
     picks: Vec<usize>,
@@ -56,7 +55,6 @@ impl State {
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |d| d.as_nanos() as u64 | 1),
-            chips_width: 900.0,
             dirs: library::default_game_dirs(),
             ..Self::default()
         };
@@ -206,9 +204,9 @@ impl State {
         tags.into_iter().map(|(t, _)| t.to_owned()).collect()
     }
 
-    /// Chips wrapped into rows of `chips_width`. Slint cannot measure text from
-    /// Rust nor wrap a layout, so widths are estimated from Inter's advance.
-    fn chip_rows(&self) -> [Vec<Chip>; 3] {
+    /// The tag chips: "All tags", the tags, then the more / less toggle.
+    /// The library page wraps them into rows.
+    fn chips(&self) -> Vec<Chip> {
         let tags = self.tags();
         let shown = if self.all_tags {
             tags.len()
@@ -236,18 +234,7 @@ impl State {
                 more: true,
             });
         }
-        let mut rows: [Vec<Chip>; 3] = Default::default();
-        let (mut row, mut x) = (0, 0.0_f32);
-        for chip in chips {
-            let width = chip.label.chars().count() as f32 * 6.8 + 28.0;
-            if x > 0.0 && x + width > self.chips_width && row < 2 {
-                row += 1;
-                x = 0.0;
-            }
-            x += width + 6.0;
-            rows[row].push(chip);
-        }
-        rows
+        chips
     }
 
     fn apply(&self, ui: &AppWindow) {
@@ -280,10 +267,7 @@ impl State {
                 .map(|e| e.item.clone())
                 .collect(),
         ));
-        let [a, b, c] = self.chip_rows();
-        store.set_chips_0(ModelRc::new(VecModel::from(a)));
-        store.set_chips_1(ModelRc::new(VecModel::from(b)));
-        store.set_chips_2(ModelRc::new(VecModel::from(c)));
+        store.set_chips(ModelRc::new(VecModel::from(self.chips())));
         store.set_library_dir(
             self.dirs
                 .iter()
@@ -439,25 +423,6 @@ pub fn install(ui: &AppWindow) -> Rc<RefCell<State>> {
                 }
                 state.apply(&ui);
             }
-        });
-    }
-    {
-        let state = state.clone();
-        let weak = ui.as_weak();
-        store.on_chips_width(move |width| {
-            let mut s = state.borrow_mut();
-            if (s.chips_width - width).abs() < 0.5 {
-                return;
-            }
-            s.chips_width = width;
-            // Called while Slint evaluates the page: models change after it.
-            let state = state.clone();
-            let weak = weak.clone();
-            Timer::single_shot(Duration::ZERO, move || {
-                if let Some(ui) = weak.upgrade() {
-                    state.borrow().apply(&ui);
-                }
-            });
         });
     }
     {

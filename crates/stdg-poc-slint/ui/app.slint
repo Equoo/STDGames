@@ -176,6 +176,9 @@ export component AppWindow inherits Window {
             cloud-open: root.cloud-open;
             more-open: root.more-open;
             force-fav: root.force-fav;
+            scrolled: -Nav.scroll-y;
+            bar-fill: Theme.bg.with-alpha(Theme.light ? root.bar-tint-light : root.bar-tint-dark);
+            blur: root.blur-enabled;
         }
     }
 

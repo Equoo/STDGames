@@ -1864,6 +1864,27 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
     resize(&ui, 1440, 1480);
     page(&ui, 1, false);
     save(dir, "library", &ui)?;
+    // The tag chips wrapping into the panel's width, folded then all shown.
+    let more = || {
+        ui.global::<Store>().invoke_chip_clicked(crate::ui::Chip {
+            label: "+ more".into(),
+            selected: false,
+            more: true,
+        });
+        advance(50);
+    };
+    for width in [1100, 820] {
+        resize(&ui, width, 700);
+        advance(50);
+        save(dir, &format!("library-tags-{width}"), &ui)?;
+    }
+    more();
+    for width in [1440, 1100, 820] {
+        resize(&ui, width, 800);
+        advance(50);
+        save(dir, &format!("library-tags-all-{width}"), &ui)?;
+    }
+    more();
     resize(&ui, 1440, 1080);
     page(&ui, 2, false);
     save(dir, "settings", &ui)?;
@@ -1891,6 +1912,23 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
     advance(400);
     println!("sidebar collapsed: {}px", ui.get_sidebar_width());
     save(dir, "game", &ui)?;
+
+    // The rail's selection bar sliding to the fourth tile (54px pitch from
+    // y = 124), then back to the first.
+    click(&ui, 36.0, 124.0 + 3.0 * 54.0 + 22.0);
+    advance(140);
+    park(&ui);
+    save(dir, "game-sidebar-sliding", &ui)?;
+    advance(300);
+    save(dir, "game-sidebar-slid", &ui)?;
+    // Scrolled past the actions: they stick under the header.
+    ui.global::<Nav>().set_scroll_y(-600.0);
+    advance(300);
+    save(dir, "game-stuck", &ui)?;
+    ui.global::<Nav>().set_scroll_y(0.0);
+    click(&ui, 36.0, 124.0 + 22.0);
+    advance(400);
+    park(&ui);
 
     // States: favorite on, mode menu, cloud menu.
     ui.global::<Store>().invoke_toggle_favorite();
@@ -1923,8 +1961,12 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
     save(dir, "home-hover", &ui)?;
     ui.set_force_play(-1);
     ui.set_force_nav(-1);
+    // The row's hover sweep, frame by frame (the Deep Rock Galactic row).
     pointer(&ui, 120.0, 268.0);
-    advance(300);
+    for step in 0..9 {
+        save_crop(dir, &format!("sidebar-sweep-{step}"), ui.window(), (0, 244, 280, 48))?;
+        advance(40);
+    }
     save(dir, "home-hover-sidebar", &ui)?;
     park(&ui);
 
