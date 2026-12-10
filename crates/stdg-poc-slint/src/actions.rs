@@ -127,6 +127,8 @@ impl Log {
 struct Game {
     id: String,
     install_id: String,
+    /// Can be played from the remote storage.
+    remote: bool,
     raw_location: String,
 }
 
@@ -260,7 +262,8 @@ pub fn install(ui: &AppWindow) {
     rt.set_binary(runtime::binary().display().to_string().into());
     rt.set_binary_found(runtime::binary_found());
 
-    rt.on_play(|| with(Actions::play));
+    rt.on_play(|| with(|a, ui| a.play(ui, false)));
+    rt.on_play_remote(|| with(|a, ui| a.play(ui, true)));
     rt.on_stop(|| with(Actions::stop));
     rt.on_show_log(|which| {
         with(|a, ui| {
@@ -464,12 +467,13 @@ pub fn install(ui: &AppWindow) {
 }
 
 /// The game page now shows `id`: its location, install state, profiles.
-pub fn game_opened(id: &str, install_id: &str, raw_location: &str) {
+pub fn game_opened(id: &str, install_id: &str, remote: bool, raw_location: &str) {
     with(|a, ui| {
         let same = a.game.id == id;
         a.game = Game {
             id: id.to_owned(),
             install_id: install_id.to_owned(),
+            remote,
             raw_location: raw_location.to_owned(),
         };
         a.show_location(ui);
@@ -629,7 +633,9 @@ impl Reporter {
 }
 
 impl Actions {
-    fn play(&mut self, ui: &AppWindow) {
+    /// Launches the open game: from its install, or with `remote` from the
+    /// remote storage (`stdgames run --remote`).
+    fn play(&mut self, ui: &AppWindow, remote: bool) {
         if self.run.is_some() {
             return;
         }
@@ -649,6 +655,9 @@ impl Actions {
         let profile = ui.global::<Rt>().get_profile().to_string();
         if !profile.is_empty() {
             args.extend(["--profile".into(), profile]);
+        }
+        if remote {
+            args.push("--remote".into());
         }
         self.run_log = Log::default();
         self.run_log
@@ -1374,6 +1383,7 @@ impl Actions {
         let rt = ui.global::<Rt>();
         let install_id = &self.game.install_id;
         rt.set_installable(!install_id.is_empty());
+        rt.set_remote_playable(self.game.remote);
         let installed = self.installed.iter().find(|g| &g.game == install_id);
         rt.set_installed(installed.is_some());
         rt.set_install_version(

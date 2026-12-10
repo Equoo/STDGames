@@ -242,12 +242,19 @@ fn installed_games_default_their_root_to_the_install() {
     let mut game = base_game(TargetKind::Windows);
     game.root = None;
     game.install = Some(stdg_core::InstallConfig {
+        remote: false,
         game: "repo".to_string(),
     });
     let global = GlobalDefaults::default();
     let mode = stdg_core::PartialModeConfig::default();
-    let config = crate::resolve_config(&game_id(), &global, &RunnerDefaults::default(), &game, &mode)
-        .expect("resolve");
+    let config = crate::resolve_config(
+        &game_id(),
+        &global,
+        &RunnerDefaults::default(),
+        &game,
+        &mode,
+    )
+    .expect("resolve");
     assert_eq!(
         config.root,
         std::path::PathBuf::from("${storage.scratch}/games/repo/current")

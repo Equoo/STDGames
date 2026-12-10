@@ -57,6 +57,9 @@ enum Command {
         /// Colored output.
         #[arg(long, value_enum, default_value_t)]
         color: style::ColorChoice,
+        /// Play from the remote storage (`[download] remote`) instead of the install.
+        #[arg(long)]
+        remote: bool,
     },
     /// Resolve the plan and launch it.
     Run {
@@ -69,6 +72,9 @@ enum Command {
         /// Open a shell in the wrapped environment instead of the game.
         #[arg(long)]
         shell: bool,
+        /// Play from the remote storage (`[download] remote`) instead of the install.
+        #[arg(long)]
+        remote: bool,
     },
     /// Manage save profiles.
     Saves {
@@ -141,6 +147,7 @@ fn main() -> ExitCode {
             linear,
             full_paths,
             color,
+            remote,
         } => {
             let options = explain::Options {
                 verbose,
@@ -148,16 +155,17 @@ fn main() -> ExitCode {
                 full_paths,
                 color,
             };
-            explain::run(&game, &mode, profile, options).map(|()| ExitCode::SUCCESS)
+            explain::run(&game, &mode, profile, source(remote), options).map(|()| ExitCode::SUCCESS)
         }
         Command::Run {
             game,
             mode,
             profile,
             shell,
+            remote,
         } => {
             let program = if shell { Program::Shell } else { Program::Game };
-            run::run(&game, &mode, profile, program).map(ExitCode::from)
+            run::run(&game, &mode, profile, source(remote), program).map(ExitCode::from)
         }
         Command::Saves { command } => saves::run(command).map(|()| ExitCode::SUCCESS),
         Command::Settings { command } => settings::run(command).map(|()| ExitCode::SUCCESS),
@@ -181,4 +189,13 @@ fn main() -> ExitCode {
         tracing::error!("{e:#}");
         ExitCode::FAILURE
     })
+}
+
+/// `--remote`: the game's files from the remote storage, else its install.
+fn source(remote: bool) -> stdg_launcher::plan::Source {
+    if remote {
+        stdg_launcher::plan::Source::Remote
+    } else {
+        stdg_launcher::plan::Source::Local
+    }
 }

@@ -236,23 +236,31 @@ stdgames download serve     # share until stopped; examples/session/stdgames-sha
   that fails or sends bad data is dropped, and its chunks come from the game
   server.
 
-## Remote games over sshfs
+## Playing from the server (sshfs)
 
-Games can also run straight from a server's disk, without being installed:
-a storage with `sshfs = { ... }` in `defaults/global.toml` is mounted
-read-only from an SSH server (e.g. the
+An alternative to the download: a game on the game server can also be
+played straight from a server's disk, without installing it. The server
+shares the games' folders over SSH (e.g. the
 [serverfs](https://github.com/5TDGames/sshServerFS) container, with its
-read-only `std` user), and a game points into it:
+read-only `std` user), each in a dir named like the game's `install` id.
+They are mounted read-only with sshfs, from a storage with `sshfs = { ... }`
+that `[download] remote` names:
 
 ```toml
 # defaults/global.toml
+[download]
+remote = "remote"
 [storage.remote]
 candidates = ["/goinfre/${env:USER}/stdgames-remote"]   # the mountpoint
 sshfs = { host = "games.example.org", port = 2222, user = "std", identity = "~/.ssh/id_ed25519" }
 
-# games/GAME.toml
-root = "${storage.remote}/GAME"
+# games/GAME.toml: downloadable, and playable from the server
+install = { game = "GAME", remote = true }
 ```
+
+`stdgames run --game GAME --mode MODE --remote` plays it from the server
+(nothing is downloaded); without `--remote` it is installed and played as
+usual. The front offers it as "Play from server" in the PLAY / INSTALL menu.
 
 Keep the mountpoint under a Conty `host_dirs` entry so the game sees it.
 The game's save overlay makes its dir writable, the writes staying local.

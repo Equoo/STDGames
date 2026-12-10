@@ -560,6 +560,18 @@ export component GamePage inherits Rectangle {
                     Rt.install();
                 }
             }
+            // The alternative to the download: the game's files stay on the
+            // server, mounted for the run.
+            if Rt.remote-playable: ActionItem {
+                title: "Play from server";
+                subtitle: Rt.installed ? "The server's copy, not the install" : "Runs from the server, no download";
+                icon: @image-url("../assets/icons/cloud.svg");
+                enabled: !root.running-here && !root.busy-elsewhere && !root.installing-here && Rt.binary-found && Store.mode != "";
+                clicked => {
+                    root.more-shown = false;
+                    Rt.play-remote();
+                }
+            }
             if Rt.installed: ActionItem {
                 title: "Update";
                 subtitle: "Fetch the game server's latest version";

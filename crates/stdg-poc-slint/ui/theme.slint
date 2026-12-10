@@ -85,6 +85,8 @@ export struct GameDetail {
     modes: [string],
     // `install = { game = ... }`: the game server's id, "" when none.
     install-id: string,
+    // Can also be played from the remote storage, without installing it.
+    remote: bool,
 }
 
 export struct Chip {
@@ -218,6 +220,8 @@ export global Rt {
 
     // Install state of the open game.
     in property <bool> installable;
+    // The open game can be played from the remote storage (sshfs).
+    in property <bool> remote-playable;
     in property <bool> installed;
     in property <string> install-state;
     in property <string> install-version;
@@ -239,6 +243,8 @@ export global Rt {
     in property <string> library-dirs;
 
     callback play();
+    // Plays the open game from the remote storage, without installing it.
+    callback play-remote();
     callback stop();
     // "run" or "task".
     callback show-log(string);

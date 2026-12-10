@@ -288,6 +288,7 @@ impl State {
             actions::game_opened(
                 &entry.game.id.0,
                 &entry.detail.install_id,
+                entry.detail.remote,
                 &entry.detail.location,
             );
         }
@@ -589,6 +590,7 @@ fn entry(index: usize, game: library::GameEntry) -> Entry {
             .map(|i| i.game.as_str())
             .unwrap_or_default()
             .into(),
+        remote: stdg_launcher::plan::can_play_remotely(config),
     };
     debug_assert!(detail.modes.row_count() < 100);
     Entry {

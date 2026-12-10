@@ -45,6 +45,8 @@ env = { DRI_PRIME = "1" }
 # server = "https://games.example.org"
 # token_file = "${storage.data}/download/token"
 # dir = "${storage.scratch}/games"
+# remote = "remote"   # games with `install = { ..., remote = true }` can also be
+#                     # played from this sshfs storage (`run --remote`), uninstalled
 # Installs ask LAN peers first; `stdgames download serve` shares this machine's.
 # [download.lan]
 # enabled = true
@@ -64,9 +66,10 @@ writable = false
 [storage.data]
 candidates = ["${env:XDG_DATA_HOME}/stdgames", "~/.local/share/stdgames"]
 warn_above_mb = 200
-# A server's games, played from it without installing (the serverfs
-# container): `root = "${storage.remote}/GAME"`. The candidate is the
-# mountpoint; keep it under a Conty `host_dirs` entry so the game sees it.
+# The server's games, played from it without installing them (the serverfs
+# container), each in a dir named like its `install` id: `[download] remote`
+# names it. The candidate is the mountpoint; keep it under a Conty
+# `host_dirs` entry so the game sees it.
 # Mounted read-only with sshfs: on the host when fusermount3 is setuid root
 # (kept between launches), else in the game's own namespace (for its run).
 # [storage.remote]

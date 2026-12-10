@@ -50,6 +50,10 @@ pub struct PartialGameConfig {
 pub struct InstallConfig {
     /// The id the game is published under.
     pub game: String,
+    /// Can also be played from the remote storage (`[download] remote`),
+    /// in its dir named `game`, without installing it.
+    #[serde(default)]
+    pub remote: bool,
 }
 
 /// One mode's override of the game configuration.

@@ -9,7 +9,6 @@ use stdg_core::{
     BindMode, Binding, CommandSpec, LaunchCtx, LayerCatalog, Plan, RunKind, RunnerCatalog,
     SessionId, SessionInfo,
 };
-use stdg_launcher::plan::load_plan;
 
 use crate::settings;
 use crate::style::{ColorChoice, Style, pad};
@@ -43,9 +42,11 @@ pub(crate) fn run(
     game_id_str: &str,
     mode_id_str: &str,
     profile: Option<String>,
+    source: stdg_launcher::plan::Source,
     options: Options,
 ) -> anyhow::Result<()> {
-    let (registry, plan) = load_plan(game_id_str, mode_id_str, profile)?;
+    let (registry, plan) =
+        stdg_launcher::plan::load_plan_from(game_id_str, mode_id_str, profile, source)?;
     let runner = registry
         .resolve_runner(&plan.runner)
         .with_context(|| format!("runner `{}` not found in the registry", plan.runner))?;

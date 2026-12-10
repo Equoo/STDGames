@@ -7,7 +7,7 @@ use std::process::ExitStatus;
 use anyhow::Context as _;
 use stdg_core::{LaunchCtx, RunKind};
 use stdg_exec::{DisplayCommand, run_pipeline, spawn_and_wait};
-use stdg_launcher::plan::load_plan;
+use stdg_launcher::plan::{Source, load_plan, load_plan_from};
 
 use crate::client;
 use crate::persist::Persist;
@@ -34,11 +34,16 @@ pub(crate) fn run(
     game_id_str: &str,
     mode_id_str: &str,
     profile: Option<String>,
+    source: Source,
     program: Program,
 ) -> anyhow::Result<u8> {
-    let (registry, mut plan) = load_plan(game_id_str, mode_id_str, profile)?;
+    let (registry, mut plan) = load_plan_from(game_id_str, mode_id_str, profile, source)?;
     // Held until the game exits, so an update does not delete its files.
-    let _in_use = crate::download::ensure_for_launch(game_id_str)?;
+    // Played remotely, nothing is installed.
+    let _in_use = match source {
+        Source::Local => crate::download::ensure_for_launch(game_id_str)?,
+        Source::Remote => None,
+    };
 
     if program == Program::Shell {
         plan.config.executable = PathBuf::from("/bin/bash");

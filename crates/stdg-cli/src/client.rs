@@ -109,7 +109,14 @@ pub(crate) fn run(command: ClientCommand) -> anyhow::Result<()> {
             foreground,
         } => {
             if foreground || Client::load(&id, &mode)?.config().interactive {
-                crate::run::run(&id, &mode, None, crate::run::Program::Game).map(|_| ())
+                crate::run::run(
+                    &id,
+                    &mode,
+                    None,
+                    stdg_launcher::plan::Source::Local,
+                    crate::run::Program::Game,
+                )
+                .map(|_| ())
             } else {
                 ensure(&id, &mode)
             }

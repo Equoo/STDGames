@@ -1940,6 +1940,13 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
     advance(300);
     save(dir, "game-cloud-menu", &ui)?;
     ui.set_cloud_open(false);
+    // A game also playable from the remote storage: its menu offers it.
+    ui.global::<Rt>().set_remote_playable(true);
+    ui.set_more_open(true);
+    advance(300);
+    save(dir, "game-more-menu-remote", &ui)?;
+    ui.set_more_open(false);
+    ui.global::<Rt>().set_remote_playable(false);
     ui.global::<Store>().set_running(true);
     ui.global::<Store>().set_running_id(state.borrow().id_of(0));
     advance(300);
@@ -1964,7 +1971,12 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
     // The row's hover sweep, frame by frame (the Deep Rock Galactic row).
     pointer(&ui, 120.0, 268.0);
     for step in 0..9 {
-        save_crop(dir, &format!("sidebar-sweep-{step}"), ui.window(), (0, 244, 280, 48))?;
+        save_crop(
+            dir,
+            &format!("sidebar-sweep-{step}"),
+            ui.window(),
+            (0, 244, 280, 48),
+        )?;
         advance(40);
     }
     save(dir, "home-hover-sidebar", &ui)?;

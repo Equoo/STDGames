@@ -48,6 +48,10 @@ pub struct DownloadConfig {
     /// Sharing games with the LAN.
     #[serde(default)]
     pub lan: LanSettings,
+    /// The `[storage.NAME]` (an sshfs one) holding the server's games, for
+    /// games with `install = { ..., remote = true }` played without
+    /// installing them.
+    pub remote: Option<String>,
 }
 
 /// `[download.lan]`.
@@ -98,6 +102,7 @@ impl Default for DownloadConfig {
             token_file: default_token_file(),
             dir: default_install_dir(),
             lan: LanSettings::default(),
+            remote: None,
         }
     }
 }
