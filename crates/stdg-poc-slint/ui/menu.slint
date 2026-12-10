@@ -36,7 +36,7 @@ export component MenuItem inherits Rectangle {
     height: 40px;
     border-radius: 4px;
     background: root.selected ? rgba(211, 80, 120, 0.14) : touch.has-hover ? root.hover-fill : transparent;
-    animate background { duration: 120ms; }
+    animate background { duration: Theme.switching ? 0ms : 120ms; }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;

@@ -373,29 +373,8 @@ pub fn install(ui: &AppWindow) -> Rc<RefCell<State>> {
             s.save_prefs(ui);
         }
     }));
-    {
-        // A theme switch cross-fades the whole window: an image of it in the
-        // old theme (one snapshot) fades out over the new one, blended on
-        // the GPU (`start-theme-fade` in `ui/app.slint`).
-        let save = on(|s, ui| s.save_prefs(ui));
-        let weak = ui.as_weak();
-        store.on_set_theme(move |light| {
-            let Some(ui) = weak.upgrade() else { return };
-            if ui.global::<Theme>().get_light() == light {
-                return;
-            }
-            match ui.window().take_snapshot() {
-                Ok(pixels) => {
-                    ui.set_theme_fade_image(slint::Image::from_rgba8(pixels));
-                    ui.invoke_start_theme_fade();
-                }
-                // No fade then, only the switch.
-                Err(error) => eprintln!("theme fade: {error}"),
-            }
-            ui.global::<Theme>().set_light(light);
-            save();
-        });
-    }
+    // A theme switch: the new theme spreads from the control clicked.
+    crate::reveal::install(ui, on(|s, ui| s.save_prefs(ui)));
     store.on_rescan(on(|s, ui| {
         s.rescan();
         if s.current.is_none() && ui.global::<Nav>().get_page() == 3 {

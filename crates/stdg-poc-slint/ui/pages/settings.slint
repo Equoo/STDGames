@@ -8,7 +8,8 @@ component ThemeCard inherits Rectangle {
     in property <bool> light;
     in property <bool> active;
     in property <string> label;
-    callback clicked();
+    // The point clicked, in window coordinates.
+    callback clicked(length, length);
     // Shrinks in a narrow column; the miniature follows its width.
     min-width: 170px;
     preferred-width: 260px;
@@ -113,7 +114,7 @@ component ThemeCard inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            root.clicked();
+            root.clicked(root.absolute-position.x + self.pressed-x, root.absolute-position.y + self.pressed-y);
         }
     }
 }
@@ -127,7 +128,7 @@ component CommunityLink inherits Rectangle {
     Slash {
         slant: 10px;
         fill: touch.has-hover ? Theme.ink.with-alpha(0.10) : Theme.ink.with-alpha(0.06);
-        animate fill { duration: 150ms; }
+        animate fill { duration: Theme.switching ? 0ms : 150ms; }
     }
 
     HorizontalLayout {
@@ -298,9 +299,9 @@ component AppearancePanel inherits Panel {
             ThemeCard {
                 label: Theme.light ? "Dark" : "Dark · active";
                 active: !Theme.light;
-                clicked => {
-                    // Rust flips `Theme.light` behind a fade of the old window.
-                    Store.set-theme(false);
+                clicked(x, y) => {
+                    // The new theme spreads from the click (`src/reveal.rs`).
+                    Store.set-theme(false, x, y);
                 }
             }
 
@@ -308,8 +309,8 @@ component AppearancePanel inherits Panel {
                 light: true;
                 label: Theme.light ? "Light · active" : "Light";
                 active: Theme.light;
-                clicked => {
-                    Store.set-theme(true);
+                clicked(x, y) => {
+                    Store.set-theme(true, x, y);
                 }
             }
         }

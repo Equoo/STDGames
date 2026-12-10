@@ -2,7 +2,7 @@
 
 import { Theme, Store, GameItem, GameDetail, Chip, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
 import { LogOverlay, LoginDialog, TokenDialog, UninstallDialog } from "runtime.slint";
-import { NavTab } from "widgets.slint";
+import { NavTab, NavMetrics } from "widgets.slint";
 import { Backdrop, BackdropMetrics } from "backdrop.slint";
 import { LogoMark } from "logo.slint";
 import { SplashWindow } from "splash.slint";
@@ -23,6 +23,11 @@ export struct Area {
     height: length,
 }
 
+export global ThemeMetrics {
+    // The radial reveal of a theme switch.
+    out property <duration> reveal: 600ms;
+}
+
 export component AppWindow inherits Window {
     // The background's blurred blobs (`src/background.rs`), placed and
     // colored by `Backdrop`.
@@ -30,15 +35,25 @@ export component AppWindow inherits Window {
     in property <image> blob-1;
     in property <image> blob-2;
 
-    // Theme switch: the window as it was, fading out over the new theme.
-    in property <image> theme-fade-image;
-    property <bool> theme-fading;
-    property <duration> theme-fade-start;
-    callback start-theme-fade();
-    start-theme-fade => {
-        root.theme-fade-start = animation-tick();
-        root.theme-fading = true;
+    // Theme switch: the window in the new theme (one snapshot, taken by
+    // `Store.set-theme` in `src/state.rs`) grows as a circle from the
+    // control clicked until it covers the window; then Rust switches the
+    // live UI under it (`theme-revealed`) and the circle goes.
+    in property <image> theme-reveal-image;
+    property <bool> revealing;
+    property <duration> reveal-start;
+    property <length> reveal-x;
+    property <length> reveal-y;
+    // To the farthest corner.
+    property <length> reveal-max: sqrt(max(root.reveal-x / 1px, root.width / 1px - root.reveal-x / 1px) * max(root.reveal-x / 1px, root.width / 1px - root.reveal-x / 1px) + max(root.reveal-y / 1px, root.height / 1px - root.reveal-y / 1px) * max(root.reveal-y / 1px, root.height / 1px - root.reveal-y / 1px)) * 1px;
+    callback start-theme-reveal(length, length);
+    start-theme-reveal(x, y) => {
+        root.reveal-x = x;
+        root.reveal-y = y;
+        root.reveal-start = animation-tick();
+        root.revealing = true;
     }
+    callback theme-revealed();
     // Contrast result per nav label, set by the sampler.
     in property <bool> home-dark;
     in property <bool> library-dark;
@@ -119,7 +134,7 @@ export component AppWindow inherits Window {
         sprite-0: root.blob-0;
         sprite-1: root.blob-1;
         sprite-2: root.blob-2;
-        game: Nav.page == 3;
+        layout: Nav.page == 0 ? 0 : Nav.page == 2 ? 2 : Nav.page == 3 ? 3 : 1;
     }
 
     // The page, scrolling under the header.
@@ -196,7 +211,7 @@ export component AppWindow inherits Window {
         y: 16px + (root.header-height / 2 - self.height / 2 - 16px) * root.open;
     }
 
-    HorizontalLayout {
+    tabs := HorizontalLayout {
         x: 104px + 16px * root.open;
         y: (root.header-height - self.height) / 2;
         height: home.height;
@@ -204,6 +219,7 @@ export component AppWindow inherits Window {
         alignment: start;
         home := NavTab {
             text: "HOME";
+            own-underline: false;
             active: Nav.page == 0;
             dark: root.home-dark;
             hide-text: root.sampling;
@@ -216,6 +232,7 @@ export component AppWindow inherits Window {
 
         library := NavTab {
             text: "LIBRARY";
+            own-underline: false;
             active: Nav.page == 1 || Nav.page == 3;
             dark: root.library-dark;
             hide-text: root.sampling;
@@ -228,6 +245,7 @@ export component AppWindow inherits Window {
 
         settings := NavTab {
             text: "SETTINGS";
+            own-underline: false;
             active: Nav.page == 2;
             dark: root.settings-dark;
             hide-text: root.sampling;
@@ -237,6 +255,25 @@ export component AppWindow inherits Window {
                 Nav.scroll-y = 0;
             }
         }
+    }
+
+    // The selected tab's underline: one bar that slides to the new tab and
+    // takes its label's width, whatever changed the page (a tab, a game in
+    // the sidebar, Browse library, back from a game). None on the button
+    // gallery.
+    property <int> tab: Nav.page == 0 ? 0 : Nav.page == 1 || Nav.page == 3 ? 1 : Nav.page == 2 ? 2 : -1;
+    property <length> tab-x: root.tab == 0 ? home.x : root.tab == 1 ? library.x : root.tab == 2 ? settings.x : library.x;
+    property <length> tab-width: root.tab == 0 ? home.width : root.tab == 1 ? library.width : root.tab == 2 ? settings.width : library.width;
+    animate tab-x, tab-width { duration: NavMetrics.duration; easing: cubic-bezier(0.65, 0, 0.35, 1); }
+    Rectangle {
+        x: tabs.x + root.tab-x;
+        y: tabs.y + home.underline-y;
+        width: root.tab-width;
+        height: 3px;
+        border-radius: 2px;
+        background: Theme.bar-h;
+        opacity: root.tab >= 0 ? 1 : 0;
+        animate opacity { duration: NavMetrics.duration; }
     }
 
     // Runtime dialogs, over everything.
@@ -257,25 +294,42 @@ export component AppWindow inherits Window {
         height: root.height;
     }
 
-    // Over everything (it is the whole old window); takes no input.
-    if root.theme-fading: Image {
-        property <float> t: clamp((animation-tick() - root.theme-fade-start) / BackdropMetrics.duration, 0, 1);
+    // Over everything: the new theme, in a circle growing from the control
+    // clicked. Hidden from the contrast sampler, which measures the live UI.
+    if root.revealing: Rectangle {
+        property <float> t: clamp((animation-tick() - root.reveal-start) / ThemeMetrics.reveal, 0, 1);
+        // ease-in-out (cubic).
+        property <float> e: self.t < 0.5 ? 4 * self.t * self.t * self.t : 1 - (2 - 2 * self.t) * (2 - 2 * self.t) * (2 - 2 * self.t) / 2;
+        property <length> r: root.reveal-max * self.e;
+        x: root.reveal-x - self.r;
+        y: root.reveal-y - self.r;
+        width: 2 * self.r;
+        height: 2 * self.r;
+        border-radius: self.r;
+        clip: true;
+        visible: !root.sampling;
+        Image {
+            x: -parent.x;
+            y: -parent.y;
+            width: root.width;
+            height: root.height;
+            source: root.theme-reveal-image;
+            image-fit: fill;
+        }
+    }
+    // Clicks during the reveal go nowhere: the live UI under it is still the
+    // old theme.
+    if root.revealing: TouchArea {
         width: root.width;
         height: root.height;
-        source: root.theme-fade-image;
-        image-fit: fill;
-        // The contrast sampler measures the new theme, not this old image:
-        // the tab tones are right from the first sample after a switch.
-        visible: !root.sampling;
-        // ease-in-out (quadratic), as the other transitions.
-        opacity: 1 - (self.t < 0.5 ? 2 * self.t * self.t : 1 - (2 - 2 * self.t) * (2 - 2 * self.t) / 2);
     }
     Timer {
-        interval: 50ms;
-        running: root.theme-fading;
+        interval: 16ms;
+        running: root.revealing;
         triggered => {
-            if animation-tick() - root.theme-fade-start >= BackdropMetrics.duration {
-                root.theme-fading = false;
+            if animation-tick() - root.reveal-start >= ThemeMetrics.reveal {
+                root.theme-revealed();
+                root.revealing = false;
             }
         }
     }

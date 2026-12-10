@@ -294,7 +294,7 @@ export component SlashButton inherits Rectangle {
             drop-shadow-offset-y: 6px;
             drop-shadow-blur: 18px;
             drop-shadow-color: root.look.glow ? rgba(211, 80, 120, 0.55) : transparent;
-            animate drop-shadow-color { duration: 150ms; }
+            animate drop-shadow-color { duration: Theme.switching ? 0ms : 150ms; }
             // Hidden once the shadow faded: disabled slashes are translucent.
             visible: root.big && !root.disabled && !root.pressed && (root.look.glow || root.hovered);
         }
@@ -302,7 +302,7 @@ export component SlashButton inherits Rectangle {
         Slash {
             slant: root.slant;
             fill: root.progress >= 0 ? root.look.fill.with-alpha(0.38) : root.look.fill;
-            animate fill { duration: 150ms; }
+            animate fill { duration: Theme.switching ? 0ms : 150ms; }
         }
 
         if root.progress >= 0: Rectangle {
@@ -380,7 +380,7 @@ export component SlashButton inherits Rectangle {
                 font-weight: root.big ? 400 : 600;
                 letter-spacing: root.big ? 2.08px : 0;
                 vertical-alignment: center;
-                animate color { duration: 150ms; }
+                animate color { duration: Theme.switching ? 0ms : 150ms; }
             }
             if root.chevron: Icon {
                 y: (parent.height - self.height) / 2;
@@ -437,7 +437,7 @@ export component FilterChip inherits Rectangle {
     Slash {
         slant: 7px;
         fill: root.more ? transparent : root.selected ? Theme.chip-selected : root.hovered ? Theme.ink.with-alpha(0.13) : Theme.ink.with-alpha(0.06);
-        animate fill { duration: 150ms; }
+        animate fill { duration: Theme.switching ? 0ms : 150ms; }
     }
 
     if root.selected: SlashEdge {
@@ -451,7 +451,7 @@ export component FilterChip inherits Rectangle {
         font-weight: root.more ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
-        animate color { duration: 150ms; }
+        animate color { duration: Theme.switching ? 0ms : 150ms; }
     }
 
     touch := TouchArea {
@@ -463,6 +463,14 @@ export component FilterChip inherits Rectangle {
 }
 
 // A Bebas header tab with its underline.
+export global NavMetrics {
+    // The selected tab's underline sliding to the new tab, and the labels
+    // easing in and out of the selected state.
+    out property <duration> duration: 280ms;
+    // The selected label rises by this much.
+    out property <length> lift: 2px;
+}
+
 export component NavTab inherits Rectangle {
     in property <string> text;
     in property <bool> active;
@@ -473,21 +481,30 @@ export component NavTab inherits Rectangle {
     in property <bool> hide-text;
     in property <length> font-size: 22px;
     in property <int> force: -1;
+    // Draws its own selected underline; the header's tabs share one that
+    // slides from tab to tab instead (`app.slint`).
+    in property <bool> own-underline: true;
     callback clicked();
     out property <bool> hovered: root.force == 1 || (root.force == -1 && touch.has-hover);
     property <bool> disabled: root.force == 3;
+    property <bool> selected: root.active || root.force == 2;
+    // 0 → 1 as the tab gets selected, back as it loses it.
+    property <float> rise: root.selected ? 1 : 0;
+    animate rise { duration: NavMetrics.duration; easing: cubic-bezier(0.65, 0, 0.35, 1); }
     // Where the glyphs are, for the contrast sampler.
     out property <length> text-x: label.x;
     out property <length> text-y: label.y;
     out property <length> text-width: label.width;
     out property <length> text-height: label.height;
+    // Where the underline goes, in this tab.
+    out property <length> underline-y: 7px + label.height + 4px;
 
     width: label.preferred-width;
     height: 7px + label.preferred-height + 4px + 3px;
 
     label := Text {
         x: 0;
-        y: 7px;
+        y: 7px - NavMetrics.lift * root.rise;
         width: self.preferred-width;
         height: self.preferred-height;
         text: root.text;
@@ -499,16 +516,17 @@ export component NavTab inherits Rectangle {
         visible: !root.hide-text;
         // Active > hover > idle in each tone.
         color: root.dark
-            ? (root.disabled ? #A69DBA : root.active || root.force == 2 ? #1A0F33 : root.hovered ? #2D1B4E : #4F4268)
-            : (root.disabled ? #5E6685 : root.active || root.force == 2 ? #FFFFFF : root.hovered ? #E8ECF7 : #B3BBD6);
-        animate color { duration: 150ms; }
+            ? (root.disabled ? #A69DBA : root.selected ? #1A0F33 : root.hovered ? #2D1B4E : #4F4268)
+            : (root.disabled ? #5E6685 : root.selected ? #FFFFFF : root.hovered ? #E8ECF7 : #B3BBD6);
+        animate color { duration: Theme.switching ? 0ms : NavMetrics.duration; easing: ease-out; }
     }
 
+    // Hover underline (and the selected one, when this tab draws its own).
     Rectangle {
-        y: label.y + label.height + 4px;
+        y: root.underline-y;
         height: 3px;
         border-radius: 2px;
-        background: root.active || root.force == 2 ? Theme.bar-h : root.hovered ? (root.dark ? rgba(45, 27, 78, 0.22) : rgba(255, 255, 255, 0.16)) : transparent;
+        background: root.selected && root.own-underline ? Theme.bar-h : root.hovered && !root.selected ? (root.dark ? rgba(45, 27, 78, 0.22) : rgba(255, 255, 255, 0.16)) : transparent;
     }
 
     touch := TouchArea {

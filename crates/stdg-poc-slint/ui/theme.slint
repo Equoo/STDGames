@@ -8,6 +8,10 @@ import "assets/Inter-Bold.ttf";
 export global Theme {
     // Light theme, switched live from Settings.
     in-out property <bool> light;
+    // A theme switch is under way: transitions of theme colors jump instead
+    // of easing, so the radial reveal's snapshot of the new theme is settled
+    // and nothing tweens when the overlay goes (`theme-reveal` in `app.slint`).
+    in-out property <bool> switching;
     // The color translucent overlays are made of: white on dark, ink on light.
     out property <color> ink: root.light ? #2D1B4E : #FFFFFF;
     // Hover / active text, one step above `text`.
@@ -123,8 +127,9 @@ export global Store {
     callback rescan();
     // The library's tag panel changed width: chips must wrap again.
     callback chips-width(length);
-    // Theme cards: the choice is kept in gui.toml.
-    callback set-theme(bool);
+    // Theme cards: the choice is kept in gui.toml. The new theme spreads
+    // from (x, y), in window coordinates: the point clicked.
+    callback set-theme(bool, length, length);
     callback open-url(string);
 }
 

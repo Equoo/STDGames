@@ -549,12 +549,14 @@ pub fn run_round9(dir: &Path) -> anyhow::Result<()> {
     for _ in 0..12 {
         advance(50);
     }
-    // As the theme cards do it: the old window fades out.
+    // As the theme cards do it, from the middle of the window (round 13
+    // replaced the cross-fade with a radial reveal; its own frames are in
+    // `run_round13`).
     frames("theme-light-to-dark-library", &|| {
-        ui.global::<Store>().invoke_set_theme(false);
+        ui.global::<Store>().invoke_set_theme(false, 720.0, 500.0);
     })?;
     frames("theme-dark-to-light-library", &|| {
-        ui.global::<Store>().invoke_set_theme(true);
+        ui.global::<Store>().invoke_set_theme(true, 720.0, 500.0);
     })?;
     ui.global::<Theme>().set_light(false);
     // Settled states, to compare with round 8's (the old full-window raster).
@@ -1533,6 +1535,317 @@ pub fn run_round11(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Shrinks a frame by `factor` (box filter), for contact sheets.
+fn shrink(pixels: &SharedPixelBuffer<Rgba8Pixel>, factor: u32) -> SharedPixelBuffer<Rgba8Pixel> {
+    let (w, h) = (pixels.width() / factor, pixels.height() / factor);
+    let mut out = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
+    let source = pixels.as_slice();
+    let n = factor * factor;
+    for (index, pixel) in out.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = (index as u32 % w, index as u32 / w);
+        let mut sum = [0_u32; 4];
+        for dy in 0..factor {
+            for dx in 0..factor {
+                let p = source[((y * factor + dy) * pixels.width() + x * factor + dx) as usize];
+                sum[0] += u32::from(p.r);
+                sum[1] += u32::from(p.g);
+                sum[2] += u32::from(p.b);
+                sum[3] += u32::from(p.a);
+            }
+        }
+        *pixel = Rgba8Pixel::new(
+            (sum[0] / n) as u8,
+            (sum[1] / n) as u8,
+            (sum[2] / n) as u8,
+            (sum[3] / n) as u8,
+        );
+    }
+    out
+}
+
+/// Lays images side by side, a magenta line between them.
+fn row(images: &[SharedPixelBuffer<Rgba8Pixel>]) -> SharedPixelBuffer<Rgba8Pixel> {
+    const GAP: u32 = 4;
+    let height = images
+        .iter()
+        .map(SharedPixelBuffer::height)
+        .max()
+        .unwrap_or(1);
+    let width = images.iter().map(|i| i.width() + GAP).sum::<u32>().max(1);
+    let mut out = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
+    out.make_mut_slice().fill(Rgba8Pixel::new(255, 0, 255, 255));
+    let mut left = 0;
+    for image in images {
+        let target = out.make_mut_slice();
+        for (y, line) in image.as_slice().chunks(image.width() as usize).enumerate() {
+            let start = y * width as usize + left as usize;
+            target[start..start + line.len()].copy_from_slice(line);
+        }
+        left += image.width() + GAP;
+    }
+    out
+}
+
+/// Pixels that differ by more than 8/255 in a channel.
+fn differing(a: &SharedPixelBuffer<Rgba8Pixel>, b: &SharedPixelBuffer<Rgba8Pixel>) -> usize {
+    a.as_slice()
+        .iter()
+        .zip(b.as_slice())
+        .filter(|(p, q)| p.r.abs_diff(q.r) > 8 || p.g.abs_diff(q.g) > 8 || p.b.abs_diff(q.b) > 8)
+        .count()
+}
+
+/// Round 13: the nav tabs' selection animation, the background glide between
+/// every page's blob layout, and the radial theme switch from each theme
+/// card, with the nav tones after each transition (the real sampler runs).
+pub fn run_round13(dir: &Path) -> anyhow::Result<()> {
+    const TAB_MS: u64 = 280;
+    const GLIDE_MS: u64 = 450;
+    const REVEAL_MS: u64 = 600;
+    install_platform(dir)?;
+    let (ui, state) = crate::build_ui()?;
+    state.borrow_mut().design_picks();
+    state::apply(&state, &ui);
+    ui.show()?;
+    resize(&ui, 1440, 1000);
+    pointer(&ui, 5000.0, 5000.0);
+    crate::install_sampler(&ui, false);
+    let nav = ui.global::<Nav>();
+    let theme_name = |ui: &AppWindow| {
+        if ui.global::<Theme>().get_light() {
+            "light"
+        } else {
+            "dark"
+        }
+    };
+    let balatro = state
+        .borrow()
+        .index_of("Balatro")
+        .map(|i| state.borrow().id_of(i))
+        .ok_or_else(|| anyhow::anyhow!("no Balatro"))?;
+    // Past every transition and the sampler's trailing sample, then the
+    // tones shown against a fresh sample.
+    let settle = |name: &str| -> anyhow::Result<()> {
+        ticks(&ui, 1200);
+        let shown = [
+            ui.get_home_dark(),
+            ui.get_library_dark(),
+            ui.get_settings_dark(),
+        ];
+        let sample = contrast::update(&ui)?;
+        let fresh = [
+            ui.get_home_dark(),
+            ui.get_library_dark(),
+            ui.get_settings_dark(),
+        ];
+        println!(
+            "  tones after {name}: {}{}",
+            contrast::describe(&sample),
+            if shown == fresh {
+                ", the trailing sample agrees"
+            } else {
+                ", STALE: a fresh sample changes them"
+            }
+        );
+        ticks(&ui, 300);
+        Ok(())
+    };
+    // Frames of one transition at the given times (ms after the change,
+    // frame 0 rendered right after it), saved as `name-NNN` (percent) plus a
+    // contact sheet of the header band or of the shrunk window.
+    let frames = |name: &str,
+                  total: u64,
+                  percents: &[u64],
+                  bar: bool,
+                  change: &dyn Fn()|
+     -> anyhow::Result<Vec<SharedPixelBuffer<Rgba8Pixel>>> {
+        change();
+        let mut at = 0;
+        let mut shots = Vec::new();
+        for &percent in percents {
+            let target = total * percent / 100;
+            if target > at {
+                advance(target - at);
+                at = target;
+            }
+            let pixels = snapshot(ui.window())?;
+            write_png(&dir.join(format!("{name}-{percent:03}.png")), &pixels)?;
+            if bar {
+                write_png(
+                    &dir.join(format!("{name}-{percent:03}-bar.png")),
+                    &crop(&pixels, 0, 0, 560, 64),
+                )?;
+            }
+            shots.push(pixels);
+        }
+        let sheet: Vec<_> = if bar {
+            shots.iter().map(|p| crop(p, 0, 0, 560, 64)).collect()
+        } else {
+            shots.iter().map(|p| shrink(p, 4)).collect()
+        };
+        write_png(&dir.join(format!("sheet-{name}.png")), &row(&sheet))?;
+        println!("{name}: frames at {percents:?} % of {total} ms");
+        Ok(shots)
+    };
+
+    // 1. The nav tabs: the underline slides and resizes, the labels ease.
+    for light in [false, true] {
+        ui.global::<Theme>().set_light(light);
+        page(&ui, 0, false);
+        settle("start")?;
+        let t = theme_name(&ui);
+        frames(
+            &format!("tabs-{t}-home-to-library"),
+            TAB_MS,
+            &[0, 50, 100],
+            true,
+            &|| {
+                nav.set_page(1);
+            },
+        )?;
+        settle("HOME to LIBRARY")?;
+        frames(
+            &format!("tabs-{t}-library-to-settings"),
+            TAB_MS,
+            &[0, 50, 100],
+            true,
+            &|| nav.set_page(2),
+        )?;
+        settle("LIBRARY to SETTINGS")?;
+        // Changes from elsewhere: a game opened from the sidebar (LIBRARY),
+        // back to Home, Home's Browse library, the button gallery (no tab).
+        frames(
+            &format!("tabs-{t}-settings-to-game"),
+            TAB_MS,
+            &[0, 50, 100],
+            true,
+            &|| {
+                ui.global::<Store>().invoke_open_game(balatro.clone());
+            },
+        )?;
+        settle("a game opened from the sidebar")?;
+        frames(
+            &format!("tabs-{t}-game-to-home"),
+            TAB_MS,
+            &[0, 50, 100],
+            true,
+            &|| {
+                nav.set_page(0);
+            },
+        )?;
+        settle("back to Home")?;
+        frames(
+            &format!("tabs-{t}-browse-library"),
+            TAB_MS,
+            &[0, 50, 100],
+            true,
+            &|| {
+                nav.set_page(1);
+            },
+        )?;
+        settle("Browse library")?;
+        frames(
+            &format!("tabs-{t}-to-gallery"),
+            TAB_MS,
+            &[0, 50, 100],
+            true,
+            &|| {
+                nav.set_page(4);
+            },
+        )?;
+        ticks(&ui, 600);
+    }
+
+    // 2. The background glides between the pages' layouts.
+    for light in [false, true] {
+        ui.global::<Theme>().set_light(light);
+        page(&ui, 0, false);
+        settle("start")?;
+        let t = theme_name(&ui);
+        let percents = [0, 25, 50, 75, 100];
+        frames(
+            &format!("glide-{t}-home-to-library"),
+            GLIDE_MS,
+            &percents,
+            false,
+            &|| {
+                nav.set_page(1);
+            },
+        )?;
+        settle("Home to Library")?;
+        frames(
+            &format!("glide-{t}-library-to-settings"),
+            GLIDE_MS,
+            &percents,
+            false,
+            &|| nav.set_page(2),
+        )?;
+        settle("Library to Settings")?;
+        frames(
+            &format!("glide-{t}-settings-to-game"),
+            GLIDE_MS,
+            &percents,
+            false,
+            &|| {
+                ui.global::<Store>().invoke_open_game(balatro.clone());
+            },
+        )?;
+        settle("Settings to the game page")?;
+        frames(
+            &format!("glide-{t}-game-to-home"),
+            GLIDE_MS,
+            &percents,
+            false,
+            &|| {
+                nav.set_page(0);
+                nav.set_scroll_y(0.0);
+            },
+        )?;
+        settle("the game page to Home")?;
+    }
+
+    // 3. The radial theme switch, from each theme card (Settings, 1440 ×
+    // 1000, sidebar open: Dark at (450, 350), Light at (730, 350)).
+    ui.global::<Theme>().set_light(false);
+    page(&ui, 2, false);
+    settle("start")?;
+    for (name, x, y) in [
+        ("reveal-dark-to-light-from-light-card", 730.0, 350.0),
+        ("reveal-light-to-dark-from-dark-card", 450.0, 350.0),
+    ] {
+        let before = snapshot(ui.window())?;
+        let started = std::time::Instant::now();
+        let shots = frames(name, REVEAL_MS, &[0, 25, 50, 75, 97, 100], false, &|| {
+            click(&ui, x, y);
+        })?;
+        pointer(&ui, 5000.0, 5000.0);
+        println!(
+            "  {name}: click to the 100 % frame {:?} (the click's snapshots plus 6 frames, \
+             headless CPU raster); pixels changed at 0 %: {}, from 97 % to 100 %: {}; theme now {}",
+            started.elapsed(),
+            differing(&before, &shots[0]),
+            differing(&shots[4], &shots[5]),
+            theme_name(&ui)
+        );
+        settle(name)?;
+        save(dir, &format!("{name}-settled"), &ui)?;
+    }
+    // The click itself: what it costs before the first frame.
+    for (x, y) in [(730.0, 350.0), (450.0, 350.0)] {
+        let started = std::time::Instant::now();
+        click(&ui, x, y);
+        println!(
+            "click on the theme card at ({x}, {y}): handler {:?}",
+            started.elapsed()
+        );
+        ticks(&ui, 800);
+        pointer(&ui, 5000.0, 5000.0);
+        settle("the reveal")?;
+    }
+    ui.hide()?;
+    Ok(())
+}
+
 pub fn run(dir: &Path) -> anyhow::Result<()> {
     install_platform(dir)?;
 
@@ -1699,7 +2012,8 @@ fn light(ui: &AppWindow, dir: &Path) -> anyhow::Result<()> {
     page(ui, 2, false);
     // The Light card: second theme card of the Appearance panel.
     click(ui, 730.0, 350.0);
-    // Past the theme cross-fade (`BackdropMetrics.duration`).
+    // Past the theme's radial reveal (`ThemeMetrics.reveal`, 600 ms).
+    advance(300);
     advance(300);
     advance(300);
     pointer(ui, 5000.0, 5000.0);

@@ -21,7 +21,7 @@ export component GameCard inherits Rectangle {
         border-radius: 8px;
         clip: true;
         background: root.hovered ? Theme.card-hover : Theme.card;
-        animate background { duration: 200ms; }
+        animate background { duration: Theme.switching ? 0ms : 200ms; }
 
         art := Rectangle {
             y: 0;

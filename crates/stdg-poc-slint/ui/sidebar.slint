@@ -34,7 +34,7 @@ component Entry inherits Rectangle {
         x: 20px;
         width: max(0px, parent.width - 36px);
         background: root.hovered ? Theme.ink.with-alpha(0.06) : transparent;
-        animate background { duration: 150ms; }
+        animate background { duration: Theme.switching ? 0ms : 150ms; }
         opacity: root.open;
     }
 

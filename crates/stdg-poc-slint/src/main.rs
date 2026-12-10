@@ -39,6 +39,7 @@ mod fake;
 mod headless;
 mod images;
 mod prefs;
+mod reveal;
 mod runtime;
 mod state;
 
@@ -84,6 +85,13 @@ fn main() -> anyhow::Result<()> {
         .and_then(|i| args.get(i + 1))
     {
         return headless::run_contrast(Path::new(dir));
+    }
+    if let Some(dir) = args
+        .iter()
+        .position(|a| a == "--round13-snapshots")
+        .and_then(|i| args.get(i + 1))
+    {
+        return headless::run_round13(Path::new(dir));
     }
     if let Some(dir) = args
         .iter()
@@ -293,8 +301,14 @@ fn install_autopage(ui: &AppWindow) {
                 }
                 2 => nav.set_page(0),
                 _ => {
+                    // From the middle of the window: no control was clicked.
                     let light = ui.global::<Theme>().get_light();
-                    ui.global::<Store>().invoke_set_theme(!light);
+                    let size = ui.window().size().to_logical(ui.window().scale_factor());
+                    ui.global::<Store>().invoke_set_theme(
+                        !light,
+                        size.width / 2.0,
+                        size.height / 2.0,
+                    );
                 }
             }
             step.set(step.get() + 1);
