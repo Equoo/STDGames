@@ -202,6 +202,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `stdgames-server` (`stdg-server`) moved to its own repository,
+  [gamefetch](https://github.com/Equoo/gamefetch). `stdg-depot` stays here:
+  the launcher and gamefetch share it.
 - `SteamApiEmuLayer`, `EmuVariant`, `SteamApiOnlineFixLayer` and the
   `replacement_lib_path` param (now `lib_x64`/`lib_x86`).
 - The stale Tauri/npm `build.yml` workflow.

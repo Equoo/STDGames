@@ -255,6 +255,7 @@ cargo nextest run --workspace --all-features   # or: cargo test
 cargo test --doc --workspace
 cargo deny check
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo machete
 ```
 
 Cache `~/.cargo` and `target/` (for example with `Swatinem/rust-cache`) to keep CI fast.

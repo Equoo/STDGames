@@ -40,7 +40,8 @@ match = { gpu_vendor = "amd" }
 env = { DRI_PRIME = "1" }
 
 # Games with `install = { game = "..." }` come from this game server
-# (`stdgames-server`); `stdgames download token` keeps its token.
+# (gamefetch: https://github.com/Equoo/gamefetch); `stdgames download token`
+# keeps its token.
 # [download]
 # server = "https://games.example.org"
 # token_file = "${storage.data}/download/token"

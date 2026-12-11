@@ -17,7 +17,6 @@ members = [
 	"crates/stdg-settings",
 	"crates/stdg-steamcloud",
 	"crates/stdg-depot",
-	"crates/stdg-server",
 	"crates/stdg-download",
 	"crates/stdg-launcher",
 	"crates/stdg-cli",

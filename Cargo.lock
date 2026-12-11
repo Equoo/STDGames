@@ -5144,24 +5144,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stdg-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "getrandom 0.4.4",
- "serde",
- "serde_json",
- "stdg-depot",
- "tempfile",
- "thiserror 2.0.20",
- "tiny_http",
- "toml",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "stdg-settings"
 version = "0.1.0"
 dependencies = [
