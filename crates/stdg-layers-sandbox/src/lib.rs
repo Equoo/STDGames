@@ -1,6 +1,7 @@
 //! Sandbox slot: wraps the command in [Conty](https://github.com/Kron4ek/Conty).
 
 mod remote;
+mod stale;
 
 pub use remote::{RemoteMount, resolve_sshfs};
 
@@ -268,6 +269,7 @@ impl Layer for ContyLayer {
     fn prepare(&self, ctx: &mut LaunchCtx) -> Result<Box<dyn SessionGuard>, CoreError> {
         let dir = status_dir(ctx);
         if !ctx.is_dry_run() {
+            stale::clear_dead_mounts(&stale::conty_dirs(self.base_dir.as_deref()));
             std::fs::create_dir_all(&dir).map_err(|e| CoreError::LayerFailure {
                 layer: self.id(),
                 reason: format!("could not create {}: {e}", dir.display()),
