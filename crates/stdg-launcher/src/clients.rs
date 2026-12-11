@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, bail};
 use stdg_core::ClientConfig;
 
-use crate::library::CONFIG_DIRS;
+use crate::library::config_dirs;
 use crate::plan::load_plan;
 use crate::{Cancelled, deadline, sleep_unless_cancelled};
 
@@ -571,7 +571,7 @@ pub fn parse_need(need: &str) -> (&str, &str) {
 /// The ids of the configs with a `[client]` line, sorted; [`Client::load`]
 /// tells the real ones.
 pub fn known_clients() -> Vec<String> {
-    let mut ids: Vec<String> = CONFIG_DIRS
+    let mut ids: Vec<String> = config_dirs()
         .iter()
         .filter_map(|dir| std::fs::read_dir(dir).ok())
         .flatten()

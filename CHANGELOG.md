@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tools/bundle.sh`: builds the launcher in an Ubuntu Jammy container and
+  bundles it with Conty and sshfs into one self-extracting executable (the UI,
+  or `stdgames` given arguments). `--global FILE` and `--games DIR` bundle
+  configs too.
+- `STDG_CONFIG_DIR`: a second root for `defaults/` and the game config dirs,
+  searched after the working dir.
 - Playing from the server, an alternative to the download: games with
   `install = { game = "...", remote = true }` can also run straight from the
   storage `[download] remote` names, a `[storage.NAME]` with `sshfs = { host,
@@ -171,15 +177,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A relaunch after a game ended no longer fails with "fusermount3: failed to
+  access mountpoint /tmp/conty_.../mnt": the session's cgroup kill leaves
+  Conty's image mount dead, and the Conty layer now unmounts dead ones first.
 - SIGTERM, SIGINT and SIGHUP are passed to the game instead of ending the
   launcher, so it still saves `[persist]` files and cleans up (logout,
   `kill`). A wrapper killed before writing its status file reports its own
   status, not 127.
 - `[persist]` stores are `0700` and their files `0600`; a store inside the
   save profiles is refused, so `saves export` never carries logins.
-- A relaunch after a game ended no longer fails with "fusermount3: failed to
-  access mountpoint /tmp/conty_.../mnt": the session's cgroup kill leaves
-  Conty's image mount dead, and the Conty layer now unmounts dead ones first.
 - Two launches at once no longer both start a client: a lock covers the
   check and the start.
 - Proton/Wine games: the Steam client's `steamapps/shadercache` is writable in

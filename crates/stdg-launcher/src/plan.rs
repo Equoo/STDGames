@@ -8,7 +8,7 @@ use stdg_plan::{GlobalDefaults, RunnerDefaults, build_plan};
 use stdg_registry::Registry;
 
 use crate::defaults::{load_global_defaults, load_runner_defaults};
-use crate::library::{CONFIG_DIRS, find_config};
+use crate::library::{config_dirs, find_config};
 use crate::registry::build_registry;
 
 /// Where a game's files come from.
@@ -22,7 +22,7 @@ pub enum Source {
     Remote,
 }
 
-/// Finds the config of `game_id` (a game or a client) in [`CONFIG_DIRS`],
+/// Finds the config of `game_id` (a game or a client) in [`config_dirs`],
 /// and resolves its plan in `mode_id` with the defaults and the registry.
 ///
 /// `profile` overrides the game's `[saves] profile` and current profile.
@@ -47,7 +47,11 @@ pub fn load_plan_from(
     let config_path = find_config(&game_id).with_context(|| {
         format!(
             "no config file found for `{game_id}` (looked in {})",
-            CONFIG_DIRS.map(|d| format!("./{d}")).join(", ")
+            config_dirs()
+                .iter()
+                .map(|d| d.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         )
     })?;
     let raw = std::fs::read_to_string(&config_path)

@@ -1,6 +1,7 @@
 //! Finding and reading game configs.
 //!
-//! Config dirs are relative to the working directory, as the CLI always was.
+//! Config dirs are relative to the working directory, as the CLI always was,
+//! then to `$STDG_CONFIG_DIR` (a bundle's own configs).
 
 use std::{
     collections::BTreeSet,
@@ -26,16 +27,33 @@ pub const CONFIG_DIRS: [&str; 5] = [
 /// The config dirs that hold games rather than clients, in lookup order.
 pub const GAME_DIRS: [&str; 3] = ["games", "examples/games", "examples/library"];
 
-/// [`GAME_DIRS`] as paths.
-pub fn default_game_dirs() -> Vec<PathBuf> {
-    GAME_DIRS.iter().map(PathBuf::from).collect()
+/// Env var naming a second root for configs, searched after the working dir.
+pub const CONFIG_DIR_ENV: &str = "STDG_CONFIG_DIR";
+
+/// `rel` under the working dir, then under `$STDG_CONFIG_DIR` when set.
+pub fn under_roots(rel: &str) -> Vec<PathBuf> {
+    let mut paths = vec![PathBuf::from(rel)];
+    if let Some(root) = std::env::var_os(CONFIG_DIR_ENV).filter(|r| !r.is_empty()) {
+        paths.push(PathBuf::from(root).join(rel));
+    }
+    paths
 }
 
-/// The first `<dir>/<id>.toml` that exists in [`CONFIG_DIRS`].
+/// [`CONFIG_DIRS`] under each root, in lookup order.
+pub fn config_dirs() -> Vec<PathBuf> {
+    CONFIG_DIRS.iter().flat_map(|d| under_roots(d)).collect()
+}
+
+/// [`GAME_DIRS`] under each root, in lookup order.
+pub fn default_game_dirs() -> Vec<PathBuf> {
+    GAME_DIRS.iter().flat_map(|d| under_roots(d)).collect()
+}
+
+/// The first `<dir>/<id>.toml` that exists in [`config_dirs`].
 pub fn find_config(game_id: &GameId) -> Option<PathBuf> {
-    CONFIG_DIRS
-        .iter()
-        .map(|dir| PathBuf::from(dir).join(format!("{}.toml", game_id.0)))
+    config_dirs()
+        .into_iter()
+        .map(|dir| dir.join(format!("{}.toml", game_id.0)))
         .find(|p| p.is_file())
 }
 

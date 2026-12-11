@@ -1,6 +1,7 @@
 //! Loads `defaults/global.toml` and `defaults/runners/<runner>.toml`.
 //!
-//! Both are relative to the working directory, like the game configs.
+//! Both are relative to the working directory, then `$STDG_CONFIG_DIR`, like
+//! the game configs.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use stdg_settings::HostFacts;
 /// `defaults/global.toml` (the defaults when missing), with the `[[host_env]]`
 /// entries matching this machine applied.
 pub fn load_global_defaults() -> anyhow::Result<GlobalDefaults> {
-    let mut global: GlobalDefaults = load_toml_or_default(Path::new("defaults/global.toml"))?;
+    let mut global: GlobalDefaults = load_toml_or_default(&first_existing("defaults/global.toml"))?;
     if !global.host_env.is_empty() {
         apply_host_env(&mut global, &HostFacts::detect())?;
     }
@@ -39,13 +40,21 @@ pub fn load_runner_defaults(target: &TargetKind) -> anyhow::Result<RunnerDefault
     load_toml_or_default(&runner_defaults_path(target))
 }
 
+/// The first root holding `rel`, else `rel` itself (missing: the defaults).
+fn first_existing(rel: &str) -> PathBuf {
+    crate::library::under_roots(rel)
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from(rel))
+}
+
 fn runner_defaults_path(target: &TargetKind) -> PathBuf {
     let runner_id = match target {
         TargetKind::NativeLinux => "native-linux",
         TargetKind::Windows => "windows",
         TargetKind::Rom(_) => "emulator",
     };
-    PathBuf::from("defaults/runners").join(format!("{runner_id}.toml"))
+    first_existing(&format!("defaults/runners/{runner_id}.toml"))
 }
 
 fn load_toml_or_default<T: Default + DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
