@@ -7,6 +7,7 @@ mod persist;
 mod preset_toml;
 mod run;
 mod saves;
+mod server;
 mod settings;
 mod steam;
 mod storage;
@@ -118,6 +119,12 @@ enum Command {
     },
     /// Where each `[storage.NAME]` is and how much stdgames uses there.
     Storage,
+    /// The `STDGames` server in use (`$STDG_SERVER`, else the build default), or none.
+    Server {
+        /// Also check that it answers (`/healthz`).
+        #[arg(long)]
+        ping: bool,
+    },
     /// A player's session (café kiosk, logout hook).
     Session {
         #[command(subcommand)]
@@ -180,6 +187,7 @@ fn main() -> ExitCode {
         }
         Command::Download { command } => download::run(command).map(|()| ExitCode::SUCCESS),
         Command::Storage => storage::run().map(|()| ExitCode::SUCCESS),
+        Command::Server { ping } => server::run(ping).map(|()| ExitCode::SUCCESS),
         Command::Session {
             command: SessionCommand::End,
         } => client::session_end().map(|()| ExitCode::SUCCESS),
