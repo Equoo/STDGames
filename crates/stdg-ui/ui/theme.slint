@@ -89,6 +89,51 @@ export struct GameDetail {
     remote: bool,
 }
 
+// A trailer or a screenshot of the open game (`src/gallery.rs`).
+export struct MediaItem {
+    // A video: `url` plays in place (`Player`).
+    video: bool,
+    url: string,
+    // The screenshot, or the video's still; loaded after the page opens.
+    image: image,
+    has-image: bool,
+}
+
+// One block of the open game's description (`src/html.rs`).
+export struct AboutBlock {
+    // "heading", "text", "item", "image", "video".
+    kind: string,
+    // A paragraph's bold lead-in (Steam's `<strong>Label</strong> - ...`).
+    bold: string,
+    text: string,
+    image: image,
+    has-image: bool,
+    // Width / height of the picture (16 / 9 until it loads).
+    ratio: float,
+    // A video's URL: a muted loop, as on Steam.
+    url: string,
+}
+
+// The one video playing (`src/player.rs`).
+export global Player {
+    // The video playing or loading; "" when none.
+    in property <string> url;
+    // "", "loading", "playing", "paused", "ended", "error".
+    in property <string> state;
+    in property <image> frame;
+    // Seconds; the duration is 0 while unknown.
+    in property <float> position;
+    in property <float> duration;
+    in property <string> error;
+    // Plays a URL: with sound, or muted and looping when ambient.
+    callback play(string, bool);
+    // Pause / continue / play again.
+    callback toggle();
+    callback stop();
+    // Jumps to a fraction of the duration.
+    callback seek(float);
+}
+
 export struct Chip {
     label: string,
     selected: bool,
@@ -105,6 +150,14 @@ export global Store {
     in property <[GameItem]> favorites;
     in property <GameItem> featured;
     in property <GameDetail> detail;
+    // The open game's trailers then screenshots, its short description and
+    // its full description (`src/gallery.rs`).
+    in property <[MediaItem]> media;
+    in property <string> summary;
+    in property <[AboutBlock]> about;
+    // The media shown, and the full-window viewer.
+    in-out property <int> media-index;
+    in-out property <bool> viewer-open;
     // Tag chips; the library page wraps them.
     in property <[Chip]> chips;
     in property <bool> sort-descending;

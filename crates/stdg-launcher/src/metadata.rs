@@ -13,6 +13,8 @@
 //! tags = ["Co-op", "Horror"]
 //! cover = "art/repo-cover.jpg"        # relative to the config's dir
 //! hero = "https://example.org/hero.jpg"
+//! screenshots = ["art/shot-1.jpg"]
+//! movies = ["art/gameplay.webm"]      # anything ffmpeg plays
 //! igdb_id = 1234                      # non-Steam games, for the server
 //! ```
 
@@ -51,6 +53,10 @@ pub struct RawMetadata {
     /// Screenshots, in display order.
     #[serde(default)]
     pub screenshots: Vec<String>,
+    /// Videos (files or URLs ffmpeg can read: `.webm`, `.mp4`, HLS), in
+    /// display order.
+    #[serde(default)]
+    pub movies: Vec<String>,
     /// The game's IGDB id: how the server finds a game without a Steam `app_id`.
     pub igdb_id: Option<u32>,
 }
@@ -109,6 +115,15 @@ pub struct Images {
     pub screenshots: Vec<ImageSource>,
 }
 
+/// A trailer or gameplay video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Movie {
+    /// The video: a URL or a local file.
+    pub source: ImageSource,
+    /// Its still image, when there is one.
+    pub thumbnail: Option<ImageSource>,
+}
+
 /// Display data of a game, with every fallback applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Metadata {
@@ -122,6 +137,8 @@ pub struct Metadata {
     pub tags: Vec<String>,
     /// Images.
     pub images: Images,
+    /// Videos.
+    pub movies: Vec<Movie>,
 }
 
 /// A Steam app id: only digits, so it is safe in a URL.
@@ -199,6 +216,29 @@ impl Metadata {
                 .collect()
         };
 
+        let movies = if raw.movies.is_empty() {
+            server
+                .map(|m| {
+                    m.movies
+                        .iter()
+                        .filter(|movie| !movie.url.is_empty())
+                        .map(|movie| Movie {
+                            source: ImageSource::Url(movie.url.clone()),
+                            thumbnail: movie.thumbnail.clone().map(ImageSource::Url),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            raw.movies
+                .into_iter()
+                .map(|m| Movie {
+                    source: image_source(m, config_dir),
+                    thumbnail: None,
+                })
+                .collect()
+        };
+
         Self {
             name: text(raw.name, |m| &m.name).unwrap_or_else(|| prettify(&id.0)),
             short_description: text(raw.short_description, |m| &m.short_description),
@@ -213,6 +253,7 @@ impl Metadata {
                 logo: image(raw.logo, |m| &m.logo, Some("logo.png")),
                 screenshots,
             },
+            movies,
         }
     }
 }
@@ -332,8 +373,48 @@ mod tests {
             cover: Some("https://srv/cdn/cover.jpg".to_owned()),
             hero: Some("https://srv/cdn/hero.jpg".to_owned()),
             screenshots: vec!["https://srv/cdn/s1.jpg".to_owned()],
+            movies: vec![
+                crate::server::RemoteMovie {
+                    url: "https://video/t.m3u8".to_owned(),
+                    thumbnail: Some("https://srv/cdn/t.jpg".to_owned()),
+                },
+                // Never downloaded by an old server: dropped.
+                crate::server::RemoteMovie::default(),
+            ],
             ..RemoteMetadata::default()
         }
+    }
+
+    #[test]
+    fn movies_come_from_the_config_else_the_server() {
+        let server = server_meta();
+        let resolve = |raw| {
+            Metadata::resolve(
+                &id("repo"),
+                raw,
+                None,
+                Path::new("/cfg"),
+                Remote::Found(&server),
+            )
+        };
+        assert_eq!(
+            resolve(RawMetadata::default()).movies,
+            [Movie {
+                source: url("https://video/t.m3u8"),
+                thumbnail: Some(url("https://srv/cdn/t.jpg")),
+            }]
+        );
+        let raw = RawMetadata {
+            movies: vec!["art/gameplay.webm".to_owned()],
+            ..RawMetadata::default()
+        };
+        assert_eq!(
+            resolve(raw).movies,
+            [Movie {
+                source: ImageSource::File(PathBuf::from("/cfg/art/gameplay.webm")),
+                thumbnail: None,
+            }]
+        );
     }
 
     fn url(s: &str) -> ImageSource {

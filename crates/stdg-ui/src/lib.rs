@@ -3,7 +3,9 @@
 //! Built into the `stdgames` binary (`stdg-cli`): `stdgames` with no command,
 //! or `stdgames ui`, opens the window; `cargo run -p stdg-cli --profile gui`
 //! from the workspace root takes games from `examples/library`.
-//! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead.
+//! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead;
+//! `--media-snapshots DIR` checks the game page's media against the server in
+//! `$STDG_SERVER` (downloads, ffmpeg playback, clicks and keys).
 //!
 //! Env: `STDG_POC_AUTOSCROLL=1` scrolls and toggles the sidebar on its own,
 //! `STDG_POC_AUTOPAGE=1` goes Library → game page → Home and switches theme,
@@ -37,8 +39,11 @@ mod background;
 mod clipboard;
 mod contrast;
 mod fake;
+mod gallery;
 mod headless;
+mod html;
 mod images;
+mod player;
 mod prefs;
 mod reveal;
 mod runtime;
@@ -67,8 +72,8 @@ mod ui {
     slint::include_modules!();
 }
 use ui::{
-    AppWindow, Area, Chip, ClientRow, DownloadRow, GameDetail, GameItem, LogLine, Nav, Profile, Rt,
-    SplashWindow, StorageRow, Store, Theme,
+    AboutBlock, AppWindow, Area, Chip, ClientRow, DownloadRow, GameDetail, GameItem, LogLine,
+    MediaItem, Nav, Player, Profile, Rt, SplashWindow, StorageRow, Store, Theme,
 };
 
 /// Opens the launcher window and runs until it closes; `args` (after
@@ -139,6 +144,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     }
     if let Some(dir) = args
         .iter()
+        .position(|a| a == "--media-snapshots")
+        .and_then(|i| args.get(i + 1))
+    {
+        return headless::run_media(Path::new(dir));
+    }
+    if let Some(dir) = args
+        .iter()
         .position(|a| a == "--logo-snapshots")
         .and_then(|i| args.get(i + 1))
     {
@@ -175,6 +187,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     }
     // Runs until the last window closes.
     slint::run_event_loop()?;
+    player::stop();
     Ok(())
 }
 
@@ -224,6 +237,7 @@ pub fn build_ui() -> anyhow::Result<(AppWindow, Rc<RefCell<state::State>>)> {
     let ui = AppWindow::new()?;
     ui.set_blur_enabled(std::env::var_os("STDG_POC_NO_BLUR").is_none());
     let started = Instant::now();
+    player::install(&ui);
     let state = state::install(&ui);
     actions::install(&ui);
     eprintln!("loaded the library in {:?}", started.elapsed());

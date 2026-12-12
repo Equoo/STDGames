@@ -31,6 +31,8 @@ serde.workspace = true
 toml = { workspace = true, features = ["display"] }
 # Missing game art, downloaded like stdg-gui does.
 ureq.workspace = true
+# Decodes the open game's pictures off the UI thread (already built for Slint).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 # "Copy location": Slint has no clipboard API outside its text fields.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 

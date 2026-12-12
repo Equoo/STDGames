@@ -1,6 +1,6 @@
 // POC: the STDGames launcher in Slint, after the art direction's v2 mockups, dark and light.
 
-import { Theme, Store, GameItem, GameDetail, Chip, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
+import { Theme, Store, GameItem, GameDetail, Chip, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
 import { LogOverlay, LoginDialog, TokenDialog, UninstallDialog } from "runtime.slint";
 import { NavTab, NavMetrics } from "widgets.slint";
 import { Backdrop, BackdropMetrics } from "backdrop.slint";
@@ -10,10 +10,11 @@ import { Sidebar, Nav, SidebarMetrics } from "sidebar.slint";
 import { HomePage } from "pages/home.slint";
 import { LibraryPage } from "pages/library.slint";
 import { GamePage } from "pages/game.slint";
+import { MediaLightbox } from "media.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { ButtonsPage } from "pages/buttons.slint";
 
-export { Store, Nav, GameItem, GameDetail, Chip, Theme, SplashWindow, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow }
+export { Store, Nav, GameItem, GameDetail, Chip, Theme, SplashWindow, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow }
 
 // Rectangles of the nav labels, in window coordinates, for the contrast sampler.
 export struct Area {
@@ -277,6 +278,12 @@ export component AppWindow inherits Window {
         background: Theme.bar-h;
         opacity: root.tab >= 0 ? 1 : 0;
         animate opacity { duration: NavMetrics.duration; }
+    }
+
+    // The game's screenshots and videos, full-window.
+    if Store.viewer-open && Nav.page == 3 && Store.media.length > 0: MediaLightbox {
+        width: root.width;
+        height: root.height;
     }
 
     // Runtime dialogs, over everything.

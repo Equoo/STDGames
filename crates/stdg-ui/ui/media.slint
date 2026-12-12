@@ -1,0 +1,538 @@
+// The game page's screenshots and videos (a stage, a strip, a full-window
+// viewer) and its description blocks. Ported from the `slint` branch's
+// Carousel and DescriptionBlocks, in the v2 art direction; videos play in
+// place through `Player` (ffmpeg, `src/player.rs`).
+
+import { Theme, Store, Player, MediaItem, AboutBlock } from "theme.slint";
+import { Icon } from "widgets.slint";
+
+global Media {
+    // "1:05".
+    public pure function clock(seconds: float) -> string {
+        return floor(seconds / 60) + ":" + (mod(floor(seconds), 60) < 10 ? "0" : "") + mod(floor(seconds), 60);
+    }
+
+    // Shows item `i`; a video playing elsewhere stops.
+    public function select(i: int) {
+        if Store.media.length == 0 {
+            return;
+        }
+        Store.media-index = mod(i + Store.media.length, Store.media.length);
+        if Player.url != "" && Player.url != Store.media[Store.media-index].url {
+            Player.stop();
+        }
+    }
+}
+
+// The round play button over a video's still.
+component PlayDisc inherits Rectangle {
+    in property <length> size: 64px;
+    in property <bool> hover;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.hover ? Theme.play : Theme.play.with-alpha(0.88);
+    drop-shadow-blur: 18px;
+    drop-shadow-color: rgba(0, 0, 0, 0.45);
+    animate background { duration: 120ms; }
+    Icon {
+        source: @image-url("assets/icons/play.svg");
+        size: root.size * 0.42;
+        colorize: white;
+        x: (parent.width - self.width) / 2 + root.size * 0.04;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+component Spinner inherits Rectangle {
+    width: 36px;
+    height: 36px;
+    Image {
+        width: 100%;
+        height: 100%;
+        source: @image-url("assets/icons/spinner.svg");
+        colorize: white;
+        transform-rotation: animation-tick() / 900ms * 360deg;
+    }
+}
+
+// A round icon button on dark media.
+component MediaButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 40px;
+    in property <length> icon-size: 18px;
+    callback clicked();
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: touch.pressed ? rgba(255, 255, 255, 0.28) : touch.has-hover ? rgba(255, 255, 255, 0.2) : rgba(10, 14, 30, 0.55);
+    animate background { duration: 120ms; }
+    Icon {
+        source: root.icon;
+        size: root.icon-size;
+        colorize: white;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Play / pause, the progress (click to seek) and the time.
+component VideoBar inherits Rectangle {
+    height: 52px;
+    background: @linear-gradient(0deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0) 100%);
+    // Clicks between the controls do not pause.
+    TouchArea { }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 16px;
+        padding-top: 12px;
+        padding-bottom: 8px;
+        spacing: 14px;
+        MediaButton {
+            size: 32px;
+            icon-size: 14px;
+            icon: Player.state == "playing" ? @image-url("assets/icons/pause.svg") : @image-url("assets/icons/play.svg");
+            clicked => {
+                Player.toggle();
+            }
+        }
+
+        track := Rectangle {
+            horizontal-stretch: 1;
+            property <float> done: Player.duration > 0 ? clamp(Player.position / Player.duration, 0, 1) : 0;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: seek.has-hover ? 6px : 4px;
+                border-radius: self.height / 2;
+                background: rgba(255, 255, 255, 0.25);
+                Rectangle {
+                    x: 0;
+                    width: parent.width * track.done;
+                    border-radius: parent.border-radius;
+                    background: Theme.bar-h;
+                }
+            }
+
+            seek := TouchArea {
+                enabled: Player.duration > 0;
+                mouse-cursor: pointer;
+                clicked => {
+                    Player.seek(self.mouse-x / self.width);
+                }
+            }
+        }
+
+        Text {
+            text: Media.clock(Player.position) + (Player.duration > 0 ? " / " + Media.clock(Player.duration) : "");
+            font-family: Theme.mono-font;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.85);
+            vertical-alignment: center;
+        }
+    }
+}
+
+// One screenshot or video, filling its box (letterboxed on dark).
+export component MediaStage inherits Rectangle {
+    in property <MediaItem> item;
+    // In the full-window viewer: no rounded corners, no zoom cursor.
+    in property <bool> large;
+    callback zoom();
+    property <bool> here: root.item.video && Player.url != "" && Player.url == root.item.url;
+    property <bool> has-frame: root.here && (Player.state == "playing" || Player.state == "paused" || Player.state == "ended");
+    clip: true;
+    border-radius: root.large ? 0 : 8px;
+    background: root.large ? transparent : #05070F;
+
+    if !root.item.has-image && !root.has-frame: Text {
+        text: "Loading…";
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.45);
+    }
+    if root.item.has-image && !root.has-frame: Image {
+        width: 100%;
+        height: 100%;
+        source: root.item.image;
+        image-fit: contain;
+    }
+    if root.has-frame: Image {
+        width: 100%;
+        height: 100%;
+        source: Player.frame;
+        image-fit: contain;
+    }
+
+    // A screenshot: click to see it full-window.
+    if !root.item.video: TouchArea {
+        mouse-cursor: root.large ? default : pointer;
+        clicked => {
+            root.zoom();
+        }
+    }
+
+    // A video not playing: its still and a play button.
+    if root.item.video && !root.here: Rectangle {
+        background: start.has-hover ? rgba(0, 0, 0, 0.25) : rgba(0, 0, 0, 0.1);
+        animate background { duration: 120ms; }
+        PlayDisc {
+            size: root.large ? 84px : 68px;
+            hover: start.has-hover;
+        }
+
+        start := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Player.play(root.item.url, false);
+            }
+        }
+    }
+    if root.here && Player.state == "loading": Rectangle {
+        background: rgba(0, 0, 0, 0.35);
+        Spinner { }
+    }
+    if root.here && Player.state == "error": Rectangle {
+        background: rgba(0, 0, 0, 0.6);
+        VerticalLayout {
+            alignment: center;
+            padding: 24px;
+            spacing: 10px;
+            Text {
+                text: "Video unavailable";
+                font-size: 15px;
+                font-weight: 600;
+                color: white;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: Player.error;
+                font-size: 12px;
+                color: rgba(255, 255, 255, 0.7);
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+    // Playing: a click pauses; the bar shows on hover and while paused.
+    // (The bar is inside the TouchArea: hovering it keeps the bar shown.)
+    if root.has-frame: pause := TouchArea {
+        clicked => {
+            Player.toggle();
+        }
+        if Player.state == "paused" || Player.state == "ended": PlayDisc {
+            size: root.large ? 84px : 68px;
+            hover: pause.has-hover;
+        }
+        VideoBar {
+            y: parent.height - self.height;
+            opacity: pause.has-hover || Player.state != "playing" ? 1 : 0;
+            animate opacity { duration: 180ms; }
+        }
+    }
+}
+
+// The stage, its arrows and the strip of thumbnails.
+export component MediaViewer inherits VerticalLayout {
+    property <length> thumb-w: 132px;
+    property <length> gap: 10px;
+    property <MediaItem> current: Store.media[Store.media-index];
+    spacing: 12px;
+
+    // The TouchArea holds the rest: it stays hovered over them, for the
+    // buttons that show on hover.
+    stage-box := Rectangle {
+        height: self.width * 9 / 16;
+        hover := TouchArea {
+            MediaStage {
+                item: root.current;
+                zoom => {
+                    Store.viewer-open = true;
+                }
+            }
+
+            if Store.media.length > 1: MediaButton {
+                x: 12px;
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("assets/icons/chevron-left.svg");
+                opacity: hover.has-hover ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                clicked => {
+                    Media.select(Store.media-index - 1);
+                }
+            }
+            if Store.media.length > 1: MediaButton {
+                x: parent.width - self.width - 12px;
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("assets/icons/chevron-right.svg");
+                opacity: hover.has-hover ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                clicked => {
+                    Media.select(Store.media-index + 1);
+                }
+            }
+            MediaButton {
+                x: parent.width - self.width - 12px;
+                y: 12px;
+                size: 34px;
+                icon-size: 15px;
+                icon: @image-url("assets/icons/expand.svg");
+                opacity: hover.has-hover ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                clicked => {
+                    Store.viewer-open = true;
+                }
+            }
+        }
+    }
+
+    if Store.media.length > 1: strip := Flickable {
+        height: root.thumb-w * 9 / 16 + 4px;
+        content-width: Store.media.length * (root.thumb-w + root.gap) - root.gap + 4px;
+        interactive: self.content-width > self.width;
+        // Keeps the shown thumbnail in view.
+        property <int> index: Store.media-index;
+        changed index => {
+            if self.index * (root.thumb-w + root.gap) + self.content-x < 0 {
+                self.content-x = -self.index * (root.thumb-w + root.gap);
+            } else if (self.index + 1) * (root.thumb-w + root.gap) + self.content-x > self.width {
+                self.content-x = min(0, self.width - (self.index + 1) * (root.thumb-w + root.gap) + root.gap - 4px);
+            }
+        }
+        animate content-x { duration: 200ms; easing: ease-out; }
+        for item[i] in Store.media: Rectangle {
+            x: 2px + i * (root.thumb-w + root.gap);
+            y: 2px;
+            width: root.thumb-w;
+            height: root.thumb-w * 9 / 16;
+            border-radius: 6px;
+            clip: true;
+            background: item.has-image ? #05070F : Theme.ink.with-alpha(0.06);
+            if item.has-image: Image {
+                width: 100%;
+                height: 100%;
+                source: item.image;
+                image-fit: cover;
+                opacity: i == Store.media-index || thumb.has-hover ? 1 : 0.72;
+                animate opacity { duration: 120ms; }
+            }
+            if item.video: Rectangle {
+                x: 6px;
+                y: parent.height - self.height - 6px;
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: rgba(0, 0, 0, 0.6);
+                Icon {
+                    source: @image-url("assets/icons/play.svg");
+                    size: 11px;
+                    colorize: white;
+                    x: 6px;
+                }
+            }
+            Rectangle {
+                border-radius: 6px;
+                border-width: i == Store.media-index ? 2px : 1px;
+                border-color: i == Store.media-index ? Theme.pink : rgba(255, 255, 255, 0.08);
+            }
+
+            thumb := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Media.select(i);
+                    if item.video && Player.url != item.url {
+                        Player.play(item.url, false);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The shown media over the whole window; arrows, Esc, Space.
+export component MediaLightbox inherits Rectangle {
+    property <MediaItem> current: Store.media[Store.media-index];
+    property <length> box-w: min(root.width - 160px, (root.height - 140px) * 16 / 9);
+    background: rgba(2, 4, 12, 0.94);
+    init => {
+        keys.focus();
+    }
+
+    // Clicks outside the media close it.
+    TouchArea {
+        clicked => {
+            Store.viewer-open = false;
+        }
+    }
+
+    MediaStage {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.box-w;
+        height: root.box-w * 9 / 16;
+        large: true;
+        item: root.current;
+    }
+
+    Text {
+        x: 28px;
+        y: 26px;
+        text: (Store.media-index + 1) + " / " + Store.media.length;
+        font-family: Theme.mono-font;
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.7);
+    }
+
+    MediaButton {
+        x: parent.width - self.width - 20px;
+        y: 16px;
+        icon: @image-url("assets/icons/close.svg");
+        clicked => {
+            Store.viewer-open = false;
+        }
+    }
+
+    if Store.media.length > 1: MediaButton {
+        x: 24px;
+        y: (parent.height - self.height) / 2;
+        size: 48px;
+        icon-size: 22px;
+        icon: @image-url("assets/icons/chevron-left.svg");
+        clicked => {
+            Media.select(Store.media-index - 1);
+        }
+    }
+    if Store.media.length > 1: MediaButton {
+        x: parent.width - self.width - 24px;
+        y: (parent.height - self.height) / 2;
+        size: 48px;
+        icon-size: 22px;
+        icon: @image-url("assets/icons/chevron-right.svg");
+        clicked => {
+            Media.select(Store.media-index + 1);
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Store.viewer-open = false;
+                return accept;
+            }
+            if event.text == Key.LeftArrow {
+                Media.select(Store.media-index - 1);
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                Media.select(Store.media-index + 1);
+                return accept;
+            }
+            if event.text == " " && root.current.video {
+                if Player.url == root.current.url {
+                    Player.toggle();
+                } else {
+                    Player.play(root.current.url, false);
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// The full description: headings, paragraphs, list items, pictures and
+// Steam's muted video loops. One Text per row: a wrapping Text beside a
+// sibling made Slint's layout hang on long descriptions (`slint` branch).
+export component AboutBlocks inherits VerticalLayout {
+    in property <length> text-width: 640px;
+    spacing: 12px;
+    alignment: start;
+    for block in Store.about: VerticalLayout {
+        spacing: 4px;
+        padding-top: block.kind == "heading" ? 12px : 0px;
+        if block.kind == "heading": Text {
+            text: block.text;
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.text;
+            wrap: word-wrap;
+            max-width: root.text-width;
+        }
+        if (block.kind == "text" || block.kind == "item") && block.bold != "": Text {
+            text: block.bold;
+            font-size: 15px;
+            font-weight: 700;
+            color: Theme.text;
+            wrap: word-wrap;
+            max-width: root.text-width;
+        }
+        if block.kind == "text" && block.text != "": Text {
+            text: block.text;
+            font-size: 15px;
+            color: Theme.text-soft;
+            wrap: word-wrap;
+            max-width: root.text-width;
+        }
+        if block.kind == "item" && block.text != "": Text {
+            text: "•  " + block.text;
+            font-size: 15px;
+            color: Theme.text-soft;
+            wrap: word-wrap;
+            max-width: root.text-width;
+        }
+        if block.kind == "image" || block.kind == "video": HorizontalLayout {
+            alignment: start;
+            picture := Rectangle {
+                property <bool> here: block.kind == "video" && Player.url != "" && Player.url == block.url;
+                width: min(root.width, root.text-width);
+                // Playing: the video's own shape.
+                property <float> ratio: picture.here && Player.state == "playing" && Player.frame.height > 0 ? Player.frame.width / Player.frame.height : block.ratio;
+                height: self.width / max(0.1, self.ratio);
+                border-radius: 6px;
+                clip: true;
+                // Playing: black around the frame, as a player.
+                background: picture.here && Player.state == "playing" ? black : Theme.ink.with-alpha(0.05);
+                if block.has-image && !(picture.here && Player.state == "playing"): Image {
+                    width: 100%;
+                    height: 100%;
+                    source: block.image;
+                    image-fit: contain;
+                }
+                if picture.here && Player.state == "playing": Image {
+                    width: 100%;
+                    height: 100%;
+                    source: Player.frame;
+                    image-fit: contain;
+                }
+                if block.kind == "video" && !(picture.here && Player.state == "playing"): Rectangle {
+                    background: loop.has-hover ? rgba(0, 0, 0, 0.25) : rgba(0, 0, 0, 0.1);
+                    if !picture.here: PlayDisc {
+                        size: 52px;
+                        hover: loop.has-hover;
+                    }
+                    if picture.here && Player.state == "loading": Spinner { }
+                    if picture.here && Player.state == "error": Text {
+                        text: "Video unavailable";
+                        font-size: 13px;
+                        color: white;
+                    }
+                }
+                loop := TouchArea {
+                    enabled: block.kind == "video";
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if picture.here {
+                            Player.stop();
+                        } else {
+                            Player.play(block.url, true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

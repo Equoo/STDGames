@@ -28,7 +28,7 @@ pub fn download(url: &str, path: &Path) -> anyhow::Result<()> {
 }
 
 /// The server's TLS setup (`$STDG_SERVER_CA` too), with a longer timeout.
-fn agent() -> anyhow::Result<&'static Agent> {
+pub fn agent() -> anyhow::Result<&'static Agent> {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     if let Some(agent) = AGENT.get() {
         return Ok(agent);

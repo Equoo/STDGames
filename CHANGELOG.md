@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Game page: trailers and screenshots in a viewer (stage, thumbnail strip,
+  full-window view with arrow keys and Esc) and the full description, ported
+  from the `slint` branch: Steam's HTML as headings, paragraphs, lists,
+  pictures (AVIF too) and muted video loops. Videos play in the window
+  through `ffmpeg`, with sound, pause and seek; Steam's HLS trailers pick a
+  720p variant. Only the open game's pictures are downloaded.
+- `[metadata] movies`: a game's own videos (files or URLs).
 - `LICENSE`: the project is free software under the GNU GPL v3 (`GPL-3.0-only`).
 - Configs from the STDGames server (`docs/server.md`): `games/`, `clients/`,
   `defaults/` and `emulators/` are copied into

@@ -4,6 +4,8 @@ import { Theme, Store, Rt } from "../theme.slint";
 import { RunNotice, ActivityStrip, SavesPanel } from "../runtime.slint";
 import { SlashButton, ButtonKind, Tag, Icon, Heading, Slash } from "../widgets.slint";
 import { MenuFrame, MenuItem, ChoiceMenu } from "../menu.slint";
+import { MediaViewer, AboutBlocks } from "../media.slint";
+import { Player } from "../theme.slint";
 
 component CloudItem inherits Rectangle {
     in property <string> title;
@@ -182,20 +184,20 @@ component PrimarySplit inherits Rectangle {
     }
 }
 
-// About and the screenshots.
+// About, the screenshots and videos, the full description.
 component AboutColumn inherits VerticalLayout {
     in property <length> column-width;
     spacing: 32px;
     alignment: start;
 
-    VerticalLayout {
+    if Store.summary != "": VerticalLayout {
         spacing: 10px;
         Heading {
             text: "About";
         }
 
         Text {
-            text: Store.detail.description;
+            text: Store.summary;
             font-size: 16px;
             color: Theme.text-soft;
             wrap: word-wrap;
@@ -203,27 +205,25 @@ component AboutColumn inherits VerticalLayout {
         }
     }
 
-    VerticalLayout {
+    if Store.media.length > 0: VerticalLayout {
         spacing: 12px;
         Heading {
-            text: "Screenshots";
+            text: Store.media[0].video ? "Videos & screenshots" : "Screenshots";
         }
 
-        // No screenshots in the example metadata: the design's placeholders.
-        shots := HorizontalLayout {
-            spacing: 16px;
-            property <length> shot-w: (root.column-width - 32px) / 3;
-            for tint[i] in [rgba(23, 51, 111, 0.55), rgba(40, 7, 110, 0.55), rgba(92, 22, 91, 0.55)]: Rectangle {
-                width: shots.shot-w;
-                height: self.width * 9 / 16;
-                border-radius: 6px;
-                background: tint;
-                Text {
-                    text: "Screenshot \{i + 1}";
-                    font-size: 13px;
-                    color: Theme.light ? rgba(255, 255, 255, 0.9) : i == 0 ? #8FA3D1 : i == 1 ? #A99BD6 : #D3A3CF;
-                }
-            }
+        MediaViewer {
+            width: root.column-width;
+        }
+    }
+
+    if Store.about.length > 0: VerticalLayout {
+        spacing: 12px;
+        Heading {
+            text: Store.summary != "" ? "Description" : "About";
+        }
+
+        AboutBlocks {
+            width: root.column-width;
         }
     }
 }
@@ -255,6 +255,13 @@ export component GamePage inherits Rectangle {
     property <string> primary-action: root.running-here ? "stop" : root.installing-here ? "installing" : root.needs-install ? "install" : "play";
 
     height: layout.preferred-height;
+    // Leaving the page stops the video.
+    changed visible => {
+        if !self.visible {
+            Player.stop();
+            Store.viewer-open = false;
+        }
+    }
 
     layout := VerticalLayout {
         // Hero.

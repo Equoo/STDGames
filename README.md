@@ -34,6 +34,8 @@ cargo run -p stdg-cli -- run --game repo --mode steam
 Game configs live in `games/` (examples in `examples/games/`). The toolchain is
 pinned in `rust-toolchain.toml`; `rustup` installs it on first use. A
 CLI-only build without Slint: `cargo build -p stdg-cli --no-default-features`.
+The game page plays trailers with `ffmpeg` (from `PATH`; sound through
+PulseAudio or PipeWire); without it, videos show their still only.
 
 To ship it as one file, `tools/bundle.sh` builds a self-extracting executable
 with the UI, Conty and sshfs inside.

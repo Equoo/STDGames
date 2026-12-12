@@ -15,7 +15,8 @@ use slint::{
 };
 
 use crate::{
-    AppWindow, Chip, Nav, Rt, SplashWindow, Store, Theme, backend, contrast, fake::Fake, state,
+    AppWindow, Chip, Nav, Player, Rt, SplashWindow, Store, Theme, backend, contrast, fake::Fake,
+    state,
 };
 
 thread_local! {
@@ -2216,5 +2217,215 @@ fn write_png(path: &Path, pixels: &SharedPixelBuffer<Rgba8Pixel>) -> anyhow::Res
     let mut writer = encoder.write_header()?;
     writer.write_image_data(pixels.as_bytes())?;
     writer.finish()?;
+    Ok(())
+}
+
+/// The game page's media and description against a real server
+/// (`$STDG_SERVER`): pictures download, a trailer plays (ffmpeg), pauses,
+/// seeks, the full-window viewer, a description loop. Downloads are on, the
+/// runtime is the fake one. `STDG_MEDIA_GAME` names the game (R.E.P.O.).
+pub fn run_media(dir: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let home = std::env::temp_dir().join(format!("stdg-poc-media-{}", std::process::id()));
+    set_env("XDG_CONFIG_HOME", &home.join("config"));
+    backend::set(Arc::new(Fake::new(&home.join("fake"))));
+    slint::platform::set_platform(Box::new(HeadlessPlatform))
+        .map_err(|error| anyhow::anyhow!("set_platform: {error}"))?;
+    let (ui, state) = crate::build_ui()?;
+    ui.show()?;
+    resize(&ui, 1440, 1000);
+    pointer(&ui, 5000.0, 5000.0);
+    let name = std::env::var("STDG_MEDIA_GAME").unwrap_or_else(|_| "R.E.P.O.".to_owned());
+    let store = ui.global::<Store>();
+    let player = ui.global::<Player>();
+    // The server's configs and metadata arrive on worker threads.
+    let found = wait_for(&ui, 30_000, |_| state.borrow().index_of(&name).is_some());
+    anyhow::ensure!(found, "no game named {name}");
+    let id = state
+        .borrow()
+        .index_of(&name)
+        .map(|i| state.borrow().id_of(i))
+        .ok_or_else(|| anyhow::anyhow!("no {name}"))?;
+    store.invoke_open_game(id);
+    page(&ui, 3, false);
+    let loaded = |ui: &AppWindow| {
+        let store = ui.global::<Store>();
+        store.get_media().row_count() > 0
+            && store.get_media().iter().all(|m| m.has_image)
+            && store
+                .get_about()
+                .iter()
+                .filter(|b| b.kind == "image" || b.kind == "video")
+                .all(|b| b.has_image)
+    };
+    let all = wait_for(&ui, 90_000, loaded);
+    let media = store.get_media();
+    let about = store.get_about();
+    println!(
+        "media: {} items ({} videos), all pictures {}; about: {} blocks ({} pictures)",
+        media.row_count(),
+        media.iter().filter(|m| m.video).count(),
+        if all { "loaded" } else { "NOT all loaded" },
+        about.row_count(),
+        about
+            .iter()
+            .filter(|b| b.kind == "image" || b.kind == "video")
+            .count(),
+    );
+    let nav = ui.global::<Nav>();
+    let shot = |name: &str, scroll: f32| -> anyhow::Result<()> {
+        nav.set_scroll_y(scroll);
+        frames(&ui, 100);
+        save(dir, name, &ui)
+    };
+    shot("media-page", -560.0)?;
+
+    // By pointer and keys, as a user would (stage at x 336..1032, y 245..636,
+    // thumbnails 132 px wide every 142 px from x 338, y 688; scroll -560).
+    let key = |text: slint::platform::Key| {
+        let text: slint::SharedString = text.into();
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+        frames(&ui, 50);
+    };
+    click(&ui, 338.0 + 142.0 + 66.0, 688.0);
+    let clicked = wait_for(&ui, 30_000, |ui| {
+        ui.global::<Player>().get_state() == "playing"
+    });
+    println!(
+        "click thumbnail 2: index {}, player {} ({clicked}), url is its: {}",
+        store.get_media_index(),
+        player.get_state(),
+        player.get_url() == media.row_data(1).map(|m| m.url).unwrap_or_default()
+    );
+    click(&ui, 684.0, 440.0);
+    frames(&ui, 50);
+    println!("click the video: {}", player.get_state());
+    shot("media-click-paused", -560.0)?;
+    pointer(&ui, 900.0, 440.0);
+    frames(&ui, 200);
+    click(&ui, 1000.0, 440.0);
+    frames(&ui, 50);
+    println!(
+        "hover + right arrow: index {}, player {:?}",
+        store.get_media_index(),
+        player.get_state()
+    );
+    while store.get_media_index() < 5 {
+        click(&ui, 1000.0, 440.0);
+        frames(&ui, 30);
+    }
+    click(&ui, 684.0, 440.0);
+    frames(&ui, 300);
+    println!(
+        "click screenshot {}: viewer open {}",
+        store.get_media_index() + 1,
+        store.get_viewer_open()
+    );
+    key(slint::platform::Key::RightArrow);
+    println!("right key: index {}", store.get_media_index());
+    key(slint::platform::Key::LeftArrow);
+    key(slint::platform::Key::LeftArrow);
+    println!("left key twice: index {}", store.get_media_index());
+    key(slint::platform::Key::Escape);
+    println!("escape: viewer open {}", store.get_viewer_open());
+    store.set_media_index(0);
+    pointer(&ui, 5000.0, 5000.0);
+    frames(&ui, 200);
+
+    // A trailer, with sound.
+    let trailer = media
+        .iter()
+        .find(|m| m.video)
+        .ok_or_else(|| anyhow::anyhow!("no trailer"))?;
+    let started = std::time::Instant::now();
+    player.invoke_play(trailer.url.clone(), false);
+    let playing = wait_for(&ui, 30_000, |ui| {
+        ui.global::<Player>().get_state() == "playing"
+    });
+    println!(
+        "trailer: {} after {:?} ({})",
+        player.get_state(),
+        started.elapsed(),
+        player.get_error()
+    );
+    anyhow::ensure!(playing, "the trailer did not play");
+    let real = |ms: u64| {
+        let _ = wait_for(&ui, ms, |_| false);
+    };
+    let at = player.get_position();
+    real(3000);
+    println!(
+        "  3 s later: position {at:.2} -> {:.2} s of {:.2} s",
+        player.get_position(),
+        player.get_duration()
+    );
+    shot("media-trailer-playing", -560.0)?;
+    player.invoke_toggle();
+    let paused_at = player.get_position();
+    real(1500);
+    println!(
+        "  paused: {} at {paused_at:.2}, 1.5 s later {:.2}",
+        player.get_state(),
+        player.get_position()
+    );
+    shot("media-trailer-paused", -560.0)?;
+    player.invoke_toggle();
+    real(1500);
+    println!(
+        "  resumed: {} at {:.2}",
+        player.get_state(),
+        player.get_position()
+    );
+    player.invoke_seek(0.5);
+    let sought = wait_for(&ui, 30_000, |ui| {
+        ui.global::<Player>().get_state() == "playing"
+    });
+    println!(
+        "  seek to half: {} ({}) at {:.2} of {:.2}",
+        player.get_state(),
+        sought,
+        player.get_position(),
+        player.get_duration()
+    );
+
+    // The full-window viewer, on the trailer then on a screenshot.
+    store.set_viewer_open(true);
+    frames(&ui, 400);
+    save(dir, "media-viewer-trailer", &ui)?;
+    let shot_index = media.iter().position(|m| !m.video).unwrap_or(0);
+    store.set_media_index(shot_index as i32);
+    // As the arrows do: another item stops the video.
+    player.invoke_stop();
+    frames(&ui, 300);
+    save(dir, "media-viewer-screenshot", &ui)?;
+    store.set_viewer_open(false);
+    frames(&ui, 200);
+    shot("media-strip-screenshot", -560.0)?;
+
+    // The description, and one of its muted loops.
+    shot("media-description", -1500.0)?;
+    if let Some(block) = about.iter().find(|b| b.kind == "video") {
+        player.invoke_play(block.url.clone(), true);
+        let looped = wait_for(&ui, 30_000, |ui| {
+            ui.global::<Player>().get_state() == "playing"
+        });
+        real(2000);
+        println!(
+            "description loop: {} ({looped}) at {:.2} s",
+            player.get_state(),
+            player.get_position()
+        );
+        let index = about.iter().position(|b| b.url == block.url).unwrap_or(0);
+        println!("  (block {index})");
+        shot("media-description-loop", -1500.0)?;
+    }
+    // Leaving the page stops it.
+    nav.set_page(1);
+    frames(&ui, 200);
+    println!("left the page: player state {:?}", player.get_state());
+    crate::player::stop();
     Ok(())
 }

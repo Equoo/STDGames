@@ -20,7 +20,7 @@ use stdg_launcher::{
 };
 
 use crate::{AppWindow, Chip, GameDetail, GameItem, Nav, Store, Theme, actions};
-use crate::{clipboard, images, prefs};
+use crate::{clipboard, gallery, images, prefs};
 /// Tags shown before "+N more".
 const TOP_TAGS: usize = 11;
 /// The design's placeholder tints, cycled by position.
@@ -286,6 +286,15 @@ impl State {
         if let Some(current) = self.current.and_then(|i| self.entries.get(i)) {
             store.set_detail(current.detail.clone());
             store.set_favorite(self.favorites.contains(current.item.id.as_str()));
+            // Its screenshots, videos and description; a no-op when unchanged.
+            gallery::open(
+                ui,
+                &current.game.id.0,
+                &current.game.metadata,
+                std::env::var_os("STDG_POC_NO_DOWNLOAD").is_none(),
+            );
+        } else {
+            gallery::close(ui);
         }
     }
 
