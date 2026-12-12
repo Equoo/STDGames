@@ -1,7 +1,8 @@
 //! Loads `defaults/global.toml` and `defaults/runners/<runner>.toml`.
 //!
-//! Both are relative to the working directory, then `$STDG_CONFIG_DIR`, like
-//! the game configs.
+//! Both are looked up like the game configs: the working directory, the
+//! server's config cache, then `$STDG_CONFIG_DIR`
+//! ([`crate::library::under_roots`]).
 
 use std::io;
 use std::path::{Path, PathBuf};

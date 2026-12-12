@@ -16,13 +16,14 @@
 //! Under them: [`plan`] resolves a game's launch plan with [`registry`] and
 //! [`defaults`]; [`emulator`] ties ROM games to their emulator client;
 //! [`paths`] is where the per-user data goes; [`server`] is the `STDGames`
-//! server's address and the HTTP agent that reaches it.
+//! server's address, the HTTP agent that reaches it, and its configs.
 //!
 //! Launching a game is not here: run `stdgames run --game <id> --mode <mode>`
 //! as a subprocess (it owns the game's process and its signals).
 //!
 //! Like the CLI, everything reads configs relative to the working directory
-//! (`games/`, `defaults/`...). Functions block: call them from a worker
+//! (`games/`, `defaults/`...), then from the server's config cache and
+//! `$STDG_CONFIG_DIR` ([`library::under_roots`]). Functions block: call them from a worker
 //! thread. They return errors rather than print, and never read a terminal.
 //! Long ones report progress through a callback, which may be called from
 //! another thread, and take a cancel flag (`&AtomicBool`): set it from any

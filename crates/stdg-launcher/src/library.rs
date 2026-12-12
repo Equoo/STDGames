@@ -1,7 +1,10 @@
 //! Finding and reading game configs.
 //!
-//! Config dirs are relative to the working directory, as the CLI always was,
-//! then to `$STDG_CONFIG_DIR` (a bundle's own configs).
+//! Config dirs are looked up in three roots, the first holding a file
+//! winning ([`lookup_paths`]): the working directory (a local override), the
+//! server's config cache when a server is configured (see
+//! [`crate::server::sync_configs`]), then `$STDG_CONFIG_DIR` (a bundle's own
+//! configs, for a first or offline run).
 
 use std::{
     collections::BTreeSet,
@@ -13,7 +16,7 @@ use stdg_core::{GameId, ModeId, PartialGameConfig};
 
 use crate::{
     metadata::{Metadata, RawMetadata, Remote, SteamAppId},
-    server::{MetadataKey, MetadataServer},
+    server::{CONFIG_ROOTS, ConfigCache, MetadataKey, MetadataServer},
 };
 
 /// Where game and client configs are looked up, in order. `examples/library`
@@ -30,15 +33,38 @@ pub const CONFIG_DIRS: [&str; 5] = [
 /// The config dirs that hold games rather than clients, in lookup order.
 pub const GAME_DIRS: [&str; 3] = ["games", "examples/games", "examples/library"];
 
-/// Env var naming a second root for configs, searched after the working dir.
+/// Env var naming the last root for configs, searched after the working dir
+/// and the server's cache.
 pub const CONFIG_DIR_ENV: &str = "STDG_CONFIG_DIR";
 
-/// `rel` under the working dir, then under `$STDG_CONFIG_DIR` when set.
+/// `rel` under each root, in lookup order ([`lookup_paths`] with the server
+/// cache when a server is configured, and `$STDG_CONFIG_DIR`).
 pub fn under_roots(rel: &str) -> Vec<PathBuf> {
+    let bundle = std::env::var_os(CONFIG_DIR_ENV)
+        .filter(|r| !r.is_empty())
+        .map(PathBuf::from);
+    lookup_paths(rel, server_config_cache().as_deref(), bundle.as_deref())
+}
+
+/// The server's config cache ([`ConfigCache::default_dir`]) when a server
+/// is configured; it need not exist yet.
+pub fn server_config_cache() -> Option<PathBuf> {
+    matches!(crate::server::address(), Ok(Some(_)))
+        .then(ConfigCache::default_dir)
+        .flatten()
+}
+
+/// `rel` in the working dir (a local override), then in `server_cache` when
+/// `rel` is under a dir the server serves ([`CONFIG_ROOTS`]: not
+/// `examples/…`), then in `bundle`.
+pub fn lookup_paths(rel: &str, server_cache: Option<&Path>, bundle: Option<&Path>) -> Vec<PathBuf> {
+    let served = rel
+        .split('/')
+        .next()
+        .is_some_and(|root| CONFIG_ROOTS.contains(&root));
     let mut paths = vec![PathBuf::from(rel)];
-    if let Some(root) = std::env::var_os(CONFIG_DIR_ENV).filter(|r| !r.is_empty()) {
-        paths.push(PathBuf::from(root).join(rel));
-    }
+    paths.extend(server_cache.filter(|_| served).map(|c| c.join(rel)));
+    paths.extend(bundle.map(|b| b.join(rel)));
     paths
 }
 
@@ -237,6 +263,58 @@ mod tests {
 
     fn write(dir: &Path, name: &str, content: &str) {
         fs::write(dir.join(name), content).unwrap();
+    }
+
+    #[test]
+    fn local_files_win_over_the_server_cache_then_the_bundle() {
+        let cache = Path::new("/data/config");
+        let bundle = Path::new("/bundle/config");
+        assert_eq!(
+            lookup_paths("defaults/global.toml", Some(cache), Some(bundle)),
+            [
+                PathBuf::from("defaults/global.toml"),
+                cache.join("defaults/global.toml"),
+                bundle.join("defaults/global.toml"),
+            ]
+        );
+        for served in [
+            "games",
+            "clients",
+            "emulators",
+            "defaults/runners/windows.toml",
+        ] {
+            assert_eq!(
+                lookup_paths(served, Some(cache), None)[1],
+                cache.join(served)
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_server_cache_the_order_is_unchanged() {
+        let bundle = Path::new("/bundle/config");
+        assert_eq!(
+            lookup_paths("games", None, Some(bundle)),
+            [PathBuf::from("games"), bundle.join("games")]
+        );
+        assert_eq!(lookup_paths("games", None, None), [PathBuf::from("games")]);
+    }
+
+    #[test]
+    fn examples_are_never_looked_up_in_the_server_cache() {
+        let cache = Path::new("/data/config");
+        let bundle = Path::new("/bundle/config");
+        assert_eq!(
+            lookup_paths("examples/games", Some(cache), Some(bundle)),
+            [
+                PathBuf::from("examples/games"),
+                bundle.join("examples/games")
+            ]
+        );
+        assert_eq!(
+            lookup_paths("gamesx/a.toml", Some(cache), None),
+            [PathBuf::from("gamesx/a.toml")]
+        );
     }
 
     #[test]
