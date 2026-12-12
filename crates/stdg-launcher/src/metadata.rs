@@ -1,7 +1,10 @@
 //! The optional `[metadata]` section of a game config: what a UI displays.
 //!
-//! The runtime ignores this section. Missing images fall back to Steam's
-//! public store assets when the game has a numeric `app_id`.
+//! The runtime ignores this section. Each value left out comes from the
+//! server's metadata of the game ([`crate::server`]), found by its numeric
+//! `app_id` (Steam) or its `igdb_id`. With no server configured, missing
+//! images fall back to Steam's public store assets instead, when the game has
+//! a numeric `app_id`.
 //!
 //! ```toml
 //! [metadata]
@@ -10,12 +13,15 @@
 //! tags = ["Co-op", "Horror"]
 //! cover = "art/repo-cover.jpg"        # relative to the config's dir
 //! hero = "https://example.org/hero.jpg"
+//! igdb_id = 1234                      # non-Steam games, for the server
 //! ```
 
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use stdg_core::GameId;
+
+use crate::server::{MetadataClient, MetadataKey, RemoteMetadata};
 
 const STEAM_ASSETS: &str = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps";
 
@@ -45,6 +51,36 @@ pub struct RawMetadata {
     /// Screenshots, in display order.
     #[serde(default)]
     pub screenshots: Vec<String>,
+    /// The game's IGDB id: how the server finds a game without a Steam `app_id`.
+    pub igdb_id: Option<u32>,
+}
+
+impl RawMetadata {
+    /// How the server knows the game: its Steam `app_id`, else its `igdb_id`.
+    pub fn server_key(&self, app_id: Option<SteamAppId>) -> Option<MetadataKey> {
+        app_id
+            .map(|SteamAppId(id)| MetadataKey {
+                client: MetadataClient::Steam,
+                id,
+            })
+            .or_else(|| {
+                self.igdb_id.map(|id| MetadataKey {
+                    client: MetadataClient::Igdb,
+                    id,
+                })
+            })
+    }
+}
+
+/// What the server gives for the values a config leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remote<'a> {
+    /// No server configured: Steam's public assets fill in missing images.
+    LocalOnly,
+    /// A server is configured but has nothing for the game (yet).
+    Missing,
+    /// The server's metadata of the game.
+    Found(&'a RemoteMetadata),
 }
 
 /// Where an image comes from.
@@ -104,39 +140,78 @@ impl SteamAppId {
 }
 
 impl Metadata {
-    /// Applies the fallbacks to `raw`. Relative image paths are resolved
+    /// Applies the fallbacks to `raw`, value by value: the config's value,
+    /// else `remote`'s, else (local only) Steam's public assets for images,
+    /// and the prettified id for the name. Relative image paths are resolved
     /// against `config_dir`.
     pub fn resolve(
         id: &GameId,
         raw: RawMetadata,
         app_id: Option<SteamAppId>,
         config_dir: &Path,
+        remote: Remote<'_>,
     ) -> Self {
-        let image = |value: Option<String>, steam_file: Option<&str>| {
-            value.map(|v| image_source(v, config_dir)).or_else(|| {
-                app_id
-                    .zip(steam_file)
-                    .map(|(app_id, file)| app_id.asset(file))
-            })
+        let server = match remote {
+            Remote::Found(meta) => Some(meta),
+            Remote::LocalOnly | Remote::Missing => None,
+        };
+        let steam = match remote {
+            Remote::LocalOnly => app_id,
+            Remote::Missing | Remote::Found(_) => None,
+        };
+        let text = |value: Option<String>, field: fn(&RemoteMetadata) -> &Option<String>| {
+            value.or_else(|| server.and_then(|m| field(m).clone()))
+        };
+        let image = |value: Option<String>,
+                     field: fn(&RemoteMetadata) -> &Option<String>,
+                     steam_file: Option<&str>| {
+            value
+                .map(|v| image_source(v, config_dir))
+                .or_else(|| server.and_then(|m| field(m).clone()).map(ImageSource::Url))
+                .or_else(|| {
+                    steam
+                        .zip(steam_file)
+                        .map(|(app_id, file)| app_id.asset(file))
+                })
+        };
+        let list = |value: Vec<String>, field: fn(&RemoteMetadata) -> &Vec<String>| {
+            if value.is_empty() {
+                server.map(|m| field(m).clone()).unwrap_or_default()
+            } else {
+                value
+            }
+        };
+
+        let screenshots = if raw.screenshots.is_empty() {
+            server
+                .map(|m| {
+                    m.screenshots
+                        .iter()
+                        .cloned()
+                        .map(ImageSource::Url)
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            raw.screenshots
+                .into_iter()
+                .map(|s| image_source(s, config_dir))
+                .collect()
         };
 
         Self {
-            name: raw.name.unwrap_or_else(|| prettify(&id.0)),
-            short_description: raw.short_description,
-            description: raw.description,
-            tags: raw.tags,
+            name: text(raw.name, |m| &m.name).unwrap_or_else(|| prettify(&id.0)),
+            short_description: text(raw.short_description, |m| &m.short_description),
+            description: text(raw.description, |m| &m.description),
+            tags: list(raw.tags, |m| &m.tags),
             images: Images {
                 // Steam has no stable URL for the icon.
-                icon: image(raw.icon, None),
-                cover: image(raw.cover, Some("library_600x900.jpg")),
-                header: image(raw.header, Some("header.jpg")),
-                hero: image(raw.hero, Some("library_hero.jpg")),
-                logo: image(raw.logo, Some("logo.png")),
-                screenshots: raw
-                    .screenshots
-                    .into_iter()
-                    .map(|s| image_source(s, config_dir))
-                    .collect(),
+                icon: image(raw.icon, |m| &m.icon, None),
+                cover: image(raw.cover, |m| &m.cover, Some("library_600x900.jpg")),
+                header: image(raw.header, |m| &m.header, Some("header.jpg")),
+                hero: image(raw.hero, |m| &m.hero, Some("library_hero.jpg")),
+                logo: image(raw.logo, |m| &m.logo, Some("logo.png")),
+                screenshots,
             },
         }
     }
@@ -193,6 +268,7 @@ mod tests {
             RawMetadata::default(),
             Some(SteamAppId(3_241_660)),
             Path::new("/cfg"),
+            Remote::LocalOnly,
         );
         assert_eq!(meta.name, "Repo");
         assert_eq!(
@@ -213,7 +289,13 @@ mod tests {
             screenshots: vec!["/abs/shot.png".to_owned()],
             ..RawMetadata::default()
         };
-        let meta = Metadata::resolve(&id("repo"), raw, Some(SteamAppId(1)), Path::new("/cfg"));
+        let meta = Metadata::resolve(
+            &id("repo"),
+            raw,
+            Some(SteamAppId(1)),
+            Path::new("/cfg"),
+            Remote::LocalOnly,
+        );
         assert_eq!(meta.name, "R.E.P.O.");
         assert_eq!(
             meta.images.cover,
@@ -231,7 +313,115 @@ mod tests {
 
     #[test]
     fn no_app_id_means_no_fallback_images() {
-        let meta = Metadata::resolve(&id("rom"), RawMetadata::default(), None, Path::new("/"));
+        let meta = Metadata::resolve(
+            &id("rom"),
+            RawMetadata::default(),
+            None,
+            Path::new("/"),
+            Remote::LocalOnly,
+        );
         assert_eq!(meta.images, Images::default());
+    }
+
+    fn server_meta() -> RemoteMetadata {
+        RemoteMetadata {
+            name: Some("R.E.P.O. (server)".to_owned()),
+            short_description: Some("From the server.".to_owned()),
+            tags: vec!["Horror".to_owned()],
+            icon: Some("https://srv/cdn/icon.jpg".to_owned()),
+            cover: Some("https://srv/cdn/cover.jpg".to_owned()),
+            hero: Some("https://srv/cdn/hero.jpg".to_owned()),
+            screenshots: vec!["https://srv/cdn/s1.jpg".to_owned()],
+            ..RemoteMetadata::default()
+        }
+    }
+
+    fn url(s: &str) -> ImageSource {
+        ImageSource::Url(s.to_owned())
+    }
+
+    #[test]
+    fn config_values_win_over_the_server() {
+        let raw = RawMetadata {
+            name: Some("Mine".to_owned()),
+            tags: vec!["Co-op".to_owned()],
+            cover: Some("art/cover.jpg".to_owned()),
+            screenshots: vec!["art/s.png".to_owned()],
+            ..RawMetadata::default()
+        };
+        let server = server_meta();
+        let meta = Metadata::resolve(
+            &id("repo"),
+            raw,
+            Some(SteamAppId(1)),
+            Path::new("/cfg"),
+            Remote::Found(&server),
+        );
+        assert_eq!(meta.name, "Mine");
+        assert_eq!(meta.tags, ["Co-op"]);
+        assert_eq!(
+            meta.images.cover,
+            Some(ImageSource::File(PathBuf::from("/cfg/art/cover.jpg")))
+        );
+        assert_eq!(
+            meta.images.screenshots,
+            [ImageSource::File(PathBuf::from("/cfg/art/s.png"))]
+        );
+        // Left out of the config: the server's.
+        assert_eq!(meta.short_description.as_deref(), Some("From the server."));
+        assert_eq!(meta.images.hero, Some(url("https://srv/cdn/hero.jpg")));
+    }
+
+    #[test]
+    fn server_values_fill_in_and_steam_assets_are_not_used() {
+        let server = server_meta();
+        let meta = Metadata::resolve(
+            &id("repo"),
+            RawMetadata::default(),
+            Some(SteamAppId(1)),
+            Path::new("/cfg"),
+            Remote::Found(&server),
+        );
+        assert_eq!(meta.name, "R.E.P.O. (server)");
+        assert_eq!(meta.tags, ["Horror"]);
+        assert_eq!(meta.images.icon, Some(url("https://srv/cdn/icon.jpg")));
+        assert_eq!(meta.images.cover, Some(url("https://srv/cdn/cover.jpg")));
+        assert_eq!(meta.images.screenshots, [url("https://srv/cdn/s1.jpg")]);
+        // The server has no header or logo: none, not Steam's.
+        assert_eq!(meta.images.header, None);
+        assert_eq!(meta.images.logo, None);
+        assert_eq!(meta.description, None);
+    }
+
+    #[test]
+    fn a_configured_server_without_metadata_skips_steam_assets() {
+        let meta = Metadata::resolve(
+            &id("repo"),
+            RawMetadata::default(),
+            Some(SteamAppId(1)),
+            Path::new("/cfg"),
+            Remote::Missing,
+        );
+        assert_eq!(meta.name, "Repo");
+        assert_eq!(meta.images, Images::default());
+    }
+
+    #[test]
+    fn the_server_knows_games_by_steam_id_then_igdb_id() {
+        let steam = MetadataKey {
+            client: MetadataClient::Steam,
+            id: 5,
+        };
+        let igdb = MetadataKey {
+            client: MetadataClient::Igdb,
+            id: 9,
+        };
+        let with_igdb = RawMetadata {
+            igdb_id: Some(9),
+            ..RawMetadata::default()
+        };
+        assert_eq!(with_igdb.server_key(Some(SteamAppId(5))), Some(steam));
+        assert_eq!(with_igdb.server_key(None), Some(igdb));
+        assert_eq!(RawMetadata::default().server_key(None), None);
     }
 }

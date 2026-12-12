@@ -11,7 +11,10 @@ use std::{
 use serde::Deserialize;
 use stdg_core::{GameId, ModeId, PartialGameConfig};
 
-use crate::metadata::{Metadata, RawMetadata, SteamAppId};
+use crate::{
+    metadata::{Metadata, RawMetadata, Remote, SteamAppId},
+    server::{MetadataKey, MetadataServer},
+};
 
 /// Where game and client configs are looked up, in order. `examples/library`
 /// (the launcher's demo library) comes last, so an id it shares with another
@@ -91,15 +94,19 @@ pub struct GameEntry {
     pub config: PartialGameConfig,
     /// Display data.
     pub metadata: Metadata,
+    /// How the server knows the game, if it can.
+    pub metadata_key: Option<MetadataKey>,
 }
 
 impl GameEntry {
-    /// Reads the game config at `path`.
+    /// Reads the game config at `path`. Values its `[metadata]` leaves out
+    /// come from `server`'s cached metadata (no request is made: see
+    /// [`MetadataServer::fetch`]); `None` means local only.
     ///
     /// # Errors
     ///
     /// When the file cannot be read or parsed.
-    pub fn load(path: &Path) -> Result<Self, LibraryError> {
+    pub fn load(path: &Path, server: Option<&MetadataServer>) -> Result<Self, LibraryError> {
         let id = GameId(
             path.file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
@@ -118,13 +125,21 @@ impl GameEntry {
 
         let app_id = config.app_id.as_deref().and_then(SteamAppId::parse);
         let config_dir = path.parent().unwrap_or(Path::new("."));
-        let metadata = Metadata::resolve(&id, section.metadata, app_id, config_dir);
+        let metadata_key = section.metadata.server_key(app_id);
+        let cached = server.zip(metadata_key).and_then(|(s, key)| s.cached(key));
+        let remote = match (server, &cached) {
+            (None, _) => Remote::LocalOnly,
+            (Some(_), Some(meta)) => Remote::Found(meta),
+            (Some(_), None) => Remote::Missing,
+        };
+        let metadata = Metadata::resolve(&id, section.metadata, app_id, config_dir, remote);
 
         Ok(Self {
             id,
             config_path: path.to_owned(),
             config,
             metadata,
+            metadata_key,
         })
     }
 
@@ -161,10 +176,15 @@ pub struct Scan {
     pub errors: Vec<LibraryError>,
 }
 
+/// [`scan_with`] the server in use ([`MetadataServer::current`]).
+pub fn scan(dirs: &[PathBuf]) -> Scan {
+    scan_with(dirs, MetadataServer::current().as_ref())
+}
+
 /// Reads every `*.toml` game config in `dirs`. Missing dirs are skipped, an
 /// id found twice keeps its first dir's config (as [`find_config`] does),
-/// and clients are left out.
-pub fn scan(dirs: &[PathBuf]) -> Scan {
+/// and clients are left out. Metadata as in [`GameEntry::load`].
+pub fn scan_with(dirs: &[PathBuf], server: Option<&MetadataServer>) -> Scan {
     let mut scan = Scan::default();
     let mut seen = BTreeSet::new();
 
@@ -180,7 +200,7 @@ pub fn scan(dirs: &[PathBuf]) -> Scan {
             }
         };
         for path in paths {
-            match GameEntry::load(&path) {
+            match GameEntry::load(&path, server) {
                 Ok(game) if game.is_client() => {}
                 Ok(game) => {
                     if seen.insert(game.id.clone()) {
@@ -235,7 +255,7 @@ mod tests {
         write(dir.path(), "steam.toml", "[client]\n");
         write(dir.path(), "notes.txt", "not a config");
 
-        let scan = scan(&[dir.path().to_owned()]);
+        let scan = scan_with(&[dir.path().to_owned()], None);
         assert!(scan.errors.is_empty(), "{:?}", scan.errors);
         let names: Vec<_> = scan
             .games
@@ -256,7 +276,7 @@ mod tests {
             "[metadata]\nname = \"Example\"\n",
         );
 
-        let scan = scan(&[first.path().to_owned(), second.path().to_owned()]);
+        let scan = scan_with(&[first.path().to_owned(), second.path().to_owned()], None);
         assert_eq!(scan.games.len(), 1);
         assert_eq!(scan.games[0].metadata.name, "Mine");
     }
@@ -268,7 +288,10 @@ mod tests {
         write(dir.path(), "broken.toml", "target = [");
         write(dir.path(), "typo.toml", "[metadata]\nnmae = \"x\"\n");
 
-        let scan = scan(&[dir.path().to_owned(), PathBuf::from("/does/not/exist")]);
+        let scan = scan_with(
+            &[dir.path().to_owned(), PathBuf::from("/does/not/exist")],
+            None,
+        );
         assert_eq!(scan.games.len(), 1);
         assert_eq!(scan.errors.len(), 2);
         assert!(
@@ -286,8 +309,49 @@ mod tests {
             "g.toml",
             "[modes.steam]\nenabled = true\n[modes.off]\nenabled = false\n[modes.implicit]\n",
         );
-        let game = GameEntry::load(&dir.path().join("g.toml")).unwrap();
+        let game = GameEntry::load(&dir.path().join("g.toml"), None).unwrap();
         let modes: Vec<_> = game.enabled_modes().into_iter().map(|m| m.0).collect();
         assert_eq!(modes, ["implicit", "steam"]);
+    }
+
+    #[test]
+    fn server_metadata_comes_from_the_cache_by_steam_or_igdb_id() {
+        use crate::server::{Lang, MetadataCache, ServerUrl};
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        for (client, id) in [("steam", 42), ("igdb", 7)] {
+            fs::create_dir_all(cache.join(client)).unwrap();
+            fs::write(
+                cache.join(format!("{client}/{id}.en.json")),
+                format!("{{\"name\": \"{client} name\", \"cover\": \"/cdn/c.jpg\"}}"),
+            )
+            .unwrap();
+        }
+        write(dir.path(), "a.toml", "app_id = \"42\"\n");
+        write(dir.path(), "b.toml", "[metadata]\nigdb_id = 7\n");
+        write(dir.path(), "c.toml", "app_id = \"1\"\n");
+        let server = MetadataServer {
+            url: ServerUrl::try_from("http://srv").unwrap(),
+            lang: Lang::default(),
+            cache: Some(MetadataCache::new(cache)),
+        };
+
+        let scan = scan_with(&[dir.path().to_owned()], Some(&server));
+        assert!(scan.errors.is_empty(), "{:?}", scan.errors);
+        let found: Vec<_> = scan
+            .games
+            .iter()
+            .map(|g| (g.id.0.as_str(), g.metadata.name.as_str()))
+            .collect();
+        assert_eq!(found, [("c", "C"), ("b", "igdb name"), ("a", "steam name")]);
+        assert_eq!(
+            scan.games[2].metadata.images.cover,
+            Some(crate::metadata::ImageSource::Url(
+                "http://srv/cdn/c.jpg".to_owned()
+            ))
+        );
+        // Not cached yet: no Steam assets either while a server is configured.
+        assert_eq!(scan.games[0].metadata.images.cover, None);
     }
 }
