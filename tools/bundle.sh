@@ -14,6 +14,10 @@
 # with tools/build-sshfs.sh when missing) pick the bundled tools. The build
 # goes to target_docker/.
 #
+# STDG_SERVER_URL=https://... sets the server address built in (see
+# docs/server.md). STDG_SERVER_CA_FILE=root.crt bundles that CA (a LAN
+# server's own, PEM): the bundle trusts it when $STDG_SERVER_CA is unset.
+#
 # The bundle extracts once to $STDG_BUNDLE_DIR (default ~/.cache/stdgames),
 # then runs the UI, or `stdgames ARGS...` when given arguments. Conty and
 # sshfs are on PATH and in ${launcher.dir}.
@@ -40,6 +44,11 @@ done
 out=$(realpath -m "${1:-dist/stdgames}")
 conty=$(realpath -m "${CONTY:-$(dirname "$0")/../examples/conty.sh}")
 sshfs=$(realpath -m "${SSHFS:-$(dirname "$0")/../examples/sshfs}")
+server_ca=
+if [ -n "${STDG_SERVER_CA_FILE:-}" ]; then
+	[ -f "$STDG_SERVER_CA_FILE" ] || { echo "STDG_SERVER_CA_FILE: no file $STDG_SERVER_CA_FILE" >&2; exit 1; }
+	server_ca=$(realpath "$STDG_SERVER_CA_FILE")
+fi
 cd "$(dirname "$0")/.."
 
 [ -f "$conty" ] || {
@@ -73,6 +82,7 @@ docker run --rm $user -e HOME=/tmp \
 	-v "$PWD":/src -w /src \
 	-v "$target":/target -e CARGO_TARGET_DIR=/target \
 	-v "$target/registry":/opt/cargo/registry \
+	-e STDG_SERVER_URL="${STDG_SERVER_URL:-}" \
 	stdgames-build:jammy cargo build --locked -p stdg-cli -p stdg-poc-slint --profile gui
 
 dir=$(mktemp -d)
@@ -82,6 +92,7 @@ cp "$target/gui/stdgames" "$target/gui/stdg-poc-slint" "$dir/payload/"
 cp "$conty" "$dir/payload/conty.sh"
 cp "$sshfs" "$dir/payload/sshfs"
 chmod 755 "$dir/payload"/*
+if [ -n "$server_ca" ]; then cp "$server_ca" "$dir/payload/server-ca.crt"; fi
 if [ -n "$global" ]; then
 	mkdir -p "$dir/payload/config/defaults"
 	sed -e 's|${launcher.cwd}/examples/conty.sh|${launcher.dir}/conty.sh|' \
@@ -117,6 +128,7 @@ if [ ! -x "\$dir/stdgames" ]; then
 fi
 export PATH="\$dir:\$PATH" STDG_BIN="\$dir/stdgames"
 [ -d "\$dir/config" ] && export STDG_CONFIG_DIR="\$dir/config"
+[ -z "\${STDG_SERVER_CA:-}" ] && [ -f "\$dir/server-ca.crt" ] && export STDG_SERVER_CA="\$dir/server-ca.crt"
 [ \$# -gt 0 ] && exec "\$dir/stdgames" "\$@"
 exec "\$dir/stdg-poc-slint"
 __PAYLOAD__
