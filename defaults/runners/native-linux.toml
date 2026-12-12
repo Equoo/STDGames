@@ -1,4 +1,4 @@
-# Runner defaults for target = { kind = "windows" }.
+# Runner defaults for target = { kind = "native-linux" }.
 # Tiers, lowest first: global, runner, runner mode, game, game mode.
 # Same layer id in a higher tier merges params; another id replaces the slot.
 
