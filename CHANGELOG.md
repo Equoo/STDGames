@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `examples/` configs are only a fallback: example games, clients and
+  emulators are ignored once `games/`, `clients/` or `emulators/` holds a
+  config (working dir, server cache or `$STDG_CONFIG_DIR`).
 - One binary: the UI is built into `stdgames`, which opens the window when
   run with no command (or `stdgames ui`). The Slint crate `stdg-poc-slint` is
   now the library `stdg-ui`; `stdg-cli`'s `ui` feature (default) pulls it in.

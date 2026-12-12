@@ -1,6 +1,10 @@
 # Configuration
 
-Game configs live in `games/` (examples in `examples/games/`). Each one is
+Game configs live in `games/` (examples in `examples/games/`). The examples
+(`examples/games/`, `examples/library/`, `examples/clients/`,
+`examples/emulators/`) are only a fallback: they are ignored as soon as the
+matching real dir (`games/`, `clients/`, `emulators/`) holds a `.toml` in the
+working dir, the server's config cache or `$STDG_CONFIG_DIR`. Each one is
 layered on top of `defaults/global.toml` and `defaults/runners/<runner>.toml`,
 then the chosen mode applies last.
 

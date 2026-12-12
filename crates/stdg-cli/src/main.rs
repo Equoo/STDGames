@@ -20,8 +20,9 @@ use clap::{Parser, Subcommand};
 
 use crate::run::Program;
 
-pub(crate) const GAME_HELP: &str = "Game id: looks up <id>.toml in games/, clients/, examples/games/, examples/clients/ \
-     (in the working dir, the server's config cache, then $STDG_CONFIG_DIR)";
+pub(crate) const GAME_HELP: &str = "Game id: looks up <id>.toml in games/, clients/ \
+     (in the working dir, the server's config cache, then $STDG_CONFIG_DIR), \
+     falling back to examples/ only while those hold no config";
 pub(crate) const MODE_HELP: &str = "Mode id: must be declared and enabled in the game's config";
 pub(crate) const PROFILE_HELP: &str =
     "Save profile for this launch (default: the game's current one)";

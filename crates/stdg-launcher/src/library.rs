@@ -22,6 +22,7 @@ use crate::{
 /// Where game and client configs are looked up, in order. `examples/library`
 /// (the launcher's demo library) comes last, so an id it shares with another
 /// dir (`repo`, `mariokart8deluxe`, `supermariobros3`) keeps that dir's config.
+/// The `examples/…` dirs are only a fallback ([`dirs_for`]).
 pub const CONFIG_DIRS: [&str; 5] = [
     "games",
     "clients",
@@ -68,14 +69,51 @@ pub fn lookup_paths(rel: &str, server_cache: Option<&Path>, bundle: Option<&Path
     paths
 }
 
-/// [`CONFIG_DIRS`] under each root, in lookup order.
-pub fn config_dirs() -> Vec<PathBuf> {
-    CONFIG_DIRS.iter().flat_map(|d| under_roots(d)).collect()
+/// The real dir an `examples/…` dir stands in for.
+fn example_of(rel: &str) -> Option<&'static str> {
+    match rel {
+        "examples/games" | "examples/library" => Some("games"),
+        "examples/clients" => Some("clients"),
+        "examples/emulators" => Some("emulators"),
+        _ => None,
+    }
 }
 
-/// [`GAME_DIRS`] under each root, in lookup order.
+/// `rel` under each root ([`under_roots`]). An `examples/…` dir is only a
+/// fallback: it is left out as soon as its real dir (`games/`, `clients/`,
+/// `emulators/`) holds a config under any root (working dir, server cache,
+/// `$STDG_CONFIG_DIR`).
+pub fn dirs_for(rel: &str) -> Vec<PathBuf> {
+    if let Some(real) = example_of(rel)
+        && any_config(&under_roots(real))
+    {
+        return Vec::new();
+    }
+    under_roots(rel)
+}
+
+/// Whether one of `dirs` holds a `*.toml` file.
+fn any_config(dirs: &[PathBuf]) -> bool {
+    dirs.iter().any(|dir| {
+        std::fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.any(|e| {
+                e.is_ok_and(|e| {
+                    let path = e.path();
+                    path.extension().is_some_and(|x| x == "toml") && path.is_file()
+                })
+            })
+        })
+    })
+}
+
+/// [`CONFIG_DIRS`] under each root, in lookup order ([`dirs_for`]).
+pub fn config_dirs() -> Vec<PathBuf> {
+    CONFIG_DIRS.iter().flat_map(|d| dirs_for(d)).collect()
+}
+
+/// [`GAME_DIRS`] under each root, in lookup order ([`dirs_for`]).
 pub fn default_game_dirs() -> Vec<PathBuf> {
-    GAME_DIRS.iter().flat_map(|d| under_roots(d)).collect()
+    GAME_DIRS.iter().flat_map(|d| dirs_for(d)).collect()
 }
 
 /// The first `<dir>/<id>.toml` that exists in [`config_dirs`].
@@ -298,6 +336,26 @@ mod tests {
             [PathBuf::from("games"), bundle.join("games")]
         );
         assert_eq!(lookup_paths("games", None, None), [PathBuf::from("games")]);
+    }
+
+    #[test]
+    fn any_config_needs_a_toml_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().join("missing"), dir.path().to_path_buf()];
+        assert!(!any_config(&roots));
+        std::fs::write(dir.path().join("notes.txt"), "").unwrap();
+        std::fs::create_dir(dir.path().join("sub.toml")).unwrap();
+        assert!(!any_config(&roots));
+        std::fs::write(dir.path().join("repo.toml"), "").unwrap();
+        assert!(any_config(&roots));
+    }
+
+    #[test]
+    fn only_examples_dirs_stand_in_for_a_real_dir() {
+        assert_eq!(example_of("examples/library"), Some("games"));
+        assert_eq!(example_of("examples/clients"), Some("clients"));
+        assert_eq!(example_of("examples/emulators"), Some("emulators"));
+        assert_eq!(example_of("games"), None);
     }
 
     #[test]

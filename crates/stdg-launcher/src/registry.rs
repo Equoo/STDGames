@@ -403,14 +403,15 @@ fn bool_param(r: &LayerRef, param: &'static str, default: bool) -> Result<bool, 
 }
 
 /// Manifest dirs, the first match winning: `emulators/` in each config root
-/// ([`crate::library::under_roots`]), then the examples.
+/// ([`crate::library::under_roots`]), then the examples when no root has
+/// any ([`crate::library::dirs_for`]).
 const EMULATOR_DIRS: [&str; 2] = ["emulators", "examples/emulators"];
 
 /// Every emulator manifest, in lookup order; unreadable ones are skipped with a warning.
 pub fn emulator_manifests() -> Vec<EmulatorManifest> {
     EMULATOR_DIRS
         .iter()
-        .flat_map(|dir| crate::library::under_roots(dir))
+        .flat_map(|dir| crate::library::dirs_for(dir))
         .flat_map(|dir| load_emulator_manifests(&dir))
         .collect()
 }
