@@ -22,7 +22,7 @@ mod remote_metadata;
 
 pub use remote_metadata::{
     Lang, MetadataCache, MetadataClient, MetadataError, MetadataKey, MetadataServer,
-    RemoteMetadata, RemoteMovie, fetch_metadata,
+    RemoteMetadata, RemoteMovie, UNKNOWN_TTL, fetch_metadata,
 };
 
 use ureq::{

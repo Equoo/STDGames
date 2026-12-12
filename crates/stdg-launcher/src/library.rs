@@ -323,7 +323,7 @@ mod tests {
         for (client, id) in [("steam", 42), ("igdb", 7)] {
             fs::create_dir_all(cache.join(client)).unwrap();
             fs::write(
-                cache.join(format!("{client}/{id}.en.json")),
+                cache.join(format!("{client}/{id}.english.json")),
                 format!("{{\"name\": \"{client} name\", \"cover\": \"/cdn/c.jpg\"}}"),
             )
             .unwrap();

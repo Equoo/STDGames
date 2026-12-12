@@ -1,7 +1,12 @@
 //! Game metadata from the server (`GET /v1/metadata/<client>/<id>?lang=`),
 //! cached on disk so the UI works offline.
 
-use std::{fmt, io::ErrorKind, path::PathBuf};
+use std::{
+    fmt,
+    io::ErrorKind,
+    path::PathBuf,
+    time::{Duration, SystemTime},
+};
 
 use serde::{Deserialize, Deserializer};
 
@@ -9,6 +14,9 @@ use super::{ServerUrl, address, agent};
 
 /// The largest metadata answer read.
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+/// How long a game the server does not know is not asked for again.
+pub const UNKNOWN_TTL: Duration = Duration::from_secs(60 * 60);
 
 /// A metadata provider the server knows games by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,33 +58,84 @@ impl fmt::Display for MetadataKey {
     }
 }
 
-/// A language code (`en`, `fr`, `pt-br`...): 2 to 8 lowercase ASCII letters
-/// or dashes, starting with a letter, so it is safe in URLs and file names.
+/// A Steam language name (`english`, `french`, `brazilian`...), as the
+/// server takes it: 1 to 32 lowercase ASCII letters, so it is safe in URLs
+/// and file names. IGDB ignores it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Lang(String);
 
+/// POSIX language (and region) → Steam language name. Regions first.
+const STEAM_LANGUAGES: [(&str, &str); 33] = [
+    ("pt_br", "brazilian"),
+    ("zh_tw", "tchinese"),
+    ("zh_hk", "tchinese"),
+    ("es_419", "latam"),
+    ("es_mx", "latam"),
+    ("es_ar", "latam"),
+    ("ar", "arabic"),
+    ("bg", "bulgarian"),
+    ("cs", "czech"),
+    ("da", "danish"),
+    ("de", "german"),
+    ("el", "greek"),
+    ("en", "english"),
+    ("es", "spanish"),
+    ("fi", "finnish"),
+    ("fr", "french"),
+    ("hu", "hungarian"),
+    ("id", "indonesian"),
+    ("it", "italian"),
+    ("ja", "japanese"),
+    ("ko", "koreana"),
+    ("nb", "norwegian"),
+    ("nl", "dutch"),
+    ("no", "norwegian"),
+    ("pl", "polish"),
+    ("pt", "portuguese"),
+    ("ro", "romanian"),
+    ("ru", "russian"),
+    ("sv", "swedish"),
+    ("th", "thai"),
+    ("tr", "turkish"),
+    ("uk", "ukrainian"),
+    ("vi", "vietnamese"),
+];
+
 impl Lang {
-    /// `code`, lowercased, when it is a valid language code.
-    pub fn parse(code: &str) -> Option<Self> {
-        let code = code.trim().to_ascii_lowercase();
-        let valid = (2..=8).contains(&code.len())
-            && code.starts_with(|c: char| c.is_ascii_lowercase())
-            && code.chars().all(|c| c.is_ascii_lowercase() || c == '-');
-        valid.then_some(Self(code))
+    /// `name`, lowercased, when it is a valid Steam language name.
+    pub fn parse(name: &str) -> Option<Self> {
+        let name = name.trim().to_ascii_lowercase();
+        let valid = (1..=32).contains(&name.len()) && name.chars().all(|c| c.is_ascii_lowercase());
+        valid.then_some(Self(name))
     }
 
-    /// The language of a POSIX locale (`fr_FR.UTF-8` → `fr`); `None` for
-    /// `C`, `POSIX` and anything unreadable.
+    /// The Steam language of a POSIX locale (`fr_FR.UTF-8` → `french`,
+    /// `pt_BR` → `brazilian`); `None` for `C`, `POSIX` and languages Steam
+    /// does not have.
     pub fn from_locale(locale: &str) -> Option<Self> {
-        let language = locale.split(['_', '.', '@']).next().unwrap_or_default();
-        if language.eq_ignore_ascii_case("c") || language.eq_ignore_ascii_case("posix") {
-            return None;
+        let tag = locale
+            .split(['.', '@'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .replace('-', "_");
+        let language = tag.split('_').next().unwrap_or_default();
+        if language == "zh" {
+            // Simplified unless the region says otherwise.
+            return STEAM_LANGUAGES
+                .iter()
+                .find(|(posix, _)| *posix == tag)
+                .map_or(Self::parse("schinese"), |(_, name)| Self::parse(name));
         }
-        Self::parse(language)
+        STEAM_LANGUAGES
+            .iter()
+            .find(|(posix, _)| *posix == tag)
+            .or_else(|| STEAM_LANGUAGES.iter().find(|(posix, _)| *posix == language))
+            .and_then(|(_, name)| Self::parse(name))
     }
 
     /// The user's language, from `$LC_ALL`, `$LC_MESSAGES` then `$LANG`;
-    /// English when none is set.
+    /// English when none is set or Steam does not have it.
     pub fn current() -> Self {
         ["LC_ALL", "LC_MESSAGES", "LANG"]
             .into_iter()
@@ -86,7 +145,7 @@ impl Lang {
             .unwrap_or_default()
     }
 
-    /// The code.
+    /// The name.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -94,7 +153,7 @@ impl Lang {
 
 impl Default for Lang {
     fn default() -> Self {
-        Self("en".to_owned())
+        Self("english".to_owned())
     }
 }
 
@@ -217,7 +276,8 @@ pub enum MetadataError {
 }
 
 /// Server metadata kept on disk:
-/// `<dir>/<client>/<id>.<lang>.json`, as the server sent it.
+/// `<dir>/<client>/<id>.<lang>.json`, as the server sent it, and
+/// `<id>.<lang>.unknown` when the server did not know the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetadataCache {
     dir: PathBuf,
@@ -259,6 +319,31 @@ impl MetadataCache {
             .ok()
     }
 
+    fn unknown_path(&self, key: MetadataKey, lang: &Lang) -> PathBuf {
+        self.path(key, lang).with_extension("unknown")
+    }
+
+    /// Whether the server said it does not know `key` less than `ttl` ago.
+    fn recently_unknown(&self, key: MetadataKey, lang: &Lang, ttl: Duration) -> bool {
+        std::fs::metadata(self.unknown_path(key, lang))
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| {
+                SystemTime::now()
+                    .duration_since(at)
+                    .is_ok_and(|age| age < ttl)
+            })
+    }
+
+    /// Notes that the server does not know `key`, and forgets its metadata.
+    fn put_unknown(&self, key: MetadataKey, lang: &Lang) -> std::io::Result<()> {
+        remove_if_there(&self.path(key, lang))?;
+        let path = self.unknown_path(key, lang);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(path, b"")
+    }
+
     /// Keeps `bytes` as the metadata of `key` in `lang`: written aside then
     /// renamed, so a reader never sees half a file.
     fn put(&self, key: MetadataKey, lang: &Lang, bytes: &[u8]) -> std::io::Result<()> {
@@ -268,13 +353,22 @@ impl MetadataCache {
         }
         let partial = path.with_extension(format!("json.{}.part", std::process::id()));
         std::fs::write(&partial, bytes)?;
-        std::fs::rename(&partial, &path)
+        std::fs::rename(&partial, &path)?;
+        remove_if_there(&self.unknown_path(key, lang))
+    }
+}
+
+fn remove_if_there(path: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
 /// Asks `server` for the metadata of `key` in `lang`, and keeps the answer
 /// in `cache`. When the server cannot be reached or fails, the cached copy
-/// is returned instead (with a warning), if there is one.
+/// is returned instead (with a warning), if there is one. A game the server
+/// does not know is not asked for again for [`UNKNOWN_TTL`].
 ///
 /// # Errors
 ///
@@ -286,6 +380,9 @@ pub fn fetch_metadata(
     lang: &Lang,
     cache: Option<&MetadataCache>,
 ) -> Result<RemoteMetadata, MetadataError> {
+    if cache.is_some_and(|cache| cache.recently_unknown(key, lang, UNKNOWN_TTL)) {
+        return Err(MetadataError::UnknownGame(key));
+    }
     let fetched = fetch_bytes(server, key, lang).and_then(|bytes| {
         let meta =
             RemoteMetadata::parse(&bytes, server).map_err(|source| MetadataError::Parse {
@@ -303,8 +400,15 @@ pub fn fetch_metadata(
             }
             return Ok(meta);
         }
-        // The server answered: the game is gone, the cache is not better.
-        Err(error @ MetadataError::UnknownGame(_)) => return Err(error),
+        // The server answered: no metadata, whatever was cached.
+        Err(error @ MetadataError::UnknownGame(_)) => {
+            if let Some(cache) = cache
+                && let Err(e) = cache.put_unknown(key, lang)
+            {
+                tracing::warn!("caching {}: {e}", cache.unknown_path(key, lang).display());
+            }
+            return Err(error);
+        }
         Err(error) => error,
     };
     match cache.and_then(|cache| cache.get(server, key, lang)) {
@@ -413,7 +517,10 @@ mod tests {
         "hero": "cdn/steam/3241660/hero.jpg",
         "cover": "https://elsewhere.example/cover.jpg",
         "screenshots": ["/cdn/steam/3241660/s1.jpg"],
-        "movies": [{"url": "/cdn/m.webm", "thumbnail": "/cdn/m.jpg"}],
+        "movies": [
+            {"url": "/cdn/m.webm", "thumbnail": "/cdn/Launch%20Trailer.jpg"},
+            {"url": "/cdn/n.webm", "thumbnail": null}
+        ],
         "added_in_a_later_version": {"x": 1}
     }"#;
 
@@ -446,19 +553,26 @@ mod tests {
     }
 
     fn fr() -> Lang {
-        Lang::parse("fr").unwrap()
+        Lang::parse("french").unwrap()
     }
 
     #[test]
-    fn languages_come_from_locales() {
-        assert_eq!(Lang::from_locale("fr_FR.UTF-8"), Lang::parse("fr"));
-        assert_eq!(Lang::from_locale("de"), Lang::parse("de"));
-        assert_eq!(Lang::from_locale("C.UTF-8"), None);
-        assert_eq!(Lang::from_locale("POSIX"), None);
-        assert_eq!(Lang::parse("PT-BR").unwrap().as_str(), "pt-br");
+    fn steam_languages_come_from_locales() {
+        let lang = |locale| Lang::from_locale(locale).map(|l| l.0);
+        assert_eq!(lang("fr_FR.UTF-8").as_deref(), Some("french"));
+        assert_eq!(lang("de").as_deref(), Some("german"));
+        assert_eq!(lang("pt_BR.UTF-8").as_deref(), Some("brazilian"));
+        assert_eq!(lang("pt_PT").as_deref(), Some("portuguese"));
+        assert_eq!(lang("zh_TW").as_deref(), Some("tchinese"));
+        assert_eq!(lang("zh_CN").as_deref(), Some("schinese"));
+        assert_eq!(lang("es_MX").as_deref(), Some("latam"));
+        assert_eq!(lang("C.UTF-8"), None);
+        assert_eq!(lang("POSIX"), None);
+        assert_eq!(lang("eo"), None);
+        assert_eq!(Lang::parse("French").unwrap().as_str(), "french");
         assert_eq!(Lang::parse("../x"), None);
-        assert_eq!(Lang::parse("e"), None);
-        assert_eq!(Lang::default().as_str(), "en");
+        assert_eq!(Lang::parse(""), None);
+        assert_eq!(Lang::default().as_str(), "english");
     }
 
     #[test]
@@ -467,7 +581,7 @@ mod tests {
         let meta = fetch_metadata(&server, REPO, &fr(), None).unwrap();
         assert_eq!(
             handle.join().unwrap(),
-            ["/v1/metadata/steam/3241660?lang=fr"]
+            ["/v1/metadata/steam/3241660?lang=french"]
         );
 
         let base = server.as_str();
@@ -493,10 +607,17 @@ mod tests {
         );
         assert_eq!(
             meta.movies,
-            [RemoteMovie {
-                url: format!("{base}/cdn/m.webm"),
-                thumbnail: Some(format!("{base}/cdn/m.jpg")),
-            }]
+            [
+                RemoteMovie {
+                    url: format!("{base}/cdn/m.webm"),
+                    // Already percent-encoded by the server: kept as is.
+                    thumbnail: Some(format!("{base}/cdn/Launch%20Trailer.jpg")),
+                },
+                RemoteMovie {
+                    url: format!("{base}/cdn/n.webm"),
+                    thumbnail: None,
+                },
+            ]
         );
     }
 
@@ -506,7 +627,7 @@ mod tests {
         let cache = MetadataCache::new(dir.path());
         let (server, handle) = fake_server(vec![(200, ANSWER), (500, "boom")]);
         let fresh = fetch_metadata(&server, REPO, &fr(), Some(&cache)).unwrap();
-        assert!(dir.path().join("steam/3241660.fr.json").is_file());
+        assert!(dir.path().join("steam/3241660.french.json").is_file());
 
         // HTTP 500, then nothing listening: both give the cached copy.
         assert_eq!(
@@ -531,22 +652,36 @@ mod tests {
     fn unknown_games_and_bad_answers_are_errors() {
         let dir = tempfile::tempdir().unwrap();
         let cache = MetadataCache::new(dir.path());
-        let (server, handle) = fake_server(vec![(404, "not found"), (200, "<html>")]);
+        let (server, handle) = fake_server(vec![
+            (200, ANSWER),
+            (404, r#"{"error": "unknown game"}"#),
+            (200, "<html>"),
+        ]);
         let igdb = MetadataKey {
             client: MetadataClient::Igdb,
             id: 7,
         };
+        fetch_metadata(&server, igdb, &fr(), Some(&cache)).unwrap();
         assert!(matches!(
             fetch_metadata(&server, igdb, &fr(), Some(&cache)),
             Err(MetadataError::UnknownGame(key)) if key == igdb
         ));
+        assert_eq!(cache.get(&server, igdb, &fr()), None, "404 forgets it");
+        // Known unknown: not asked again (the server would answer the HTML).
+        assert!(matches!(
+            fetch_metadata(&server, igdb, &fr(), Some(&cache)),
+            Err(MetadataError::UnknownGame(_))
+        ));
+        assert!(cache.recently_unknown(igdb, &fr(), UNKNOWN_TTL));
+        assert!(!cache.recently_unknown(igdb, &fr(), Duration::ZERO));
+        std::fs::remove_file(cache.unknown_path(igdb, &fr())).unwrap();
         assert!(matches!(
             fetch_metadata(&server, igdb, &fr(), Some(&cache)),
             Err(MetadataError::Parse { .. })
         ));
         assert_eq!(
             handle.join().unwrap(),
-            ["/v1/metadata/igdb/7?lang=fr", "/v1/metadata/igdb/7?lang=fr"]
+            ["/v1/metadata/igdb/7?lang=french"; 3]
         );
         assert!(
             !cache.path(igdb, &fr()).exists(),
