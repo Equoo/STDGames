@@ -29,10 +29,12 @@ toml = { workspace = true }
 tracing = { workspace = true }
 ureq = { workspace = true }
 rustls = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 stdg-depot = { workspace = true }
 tempfile = { workspace = true }
+tiny_http = { workspace = true }
 
 [lints]
 workspace = true

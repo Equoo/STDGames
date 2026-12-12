@@ -1,4 +1,5 @@
-//! The `STDGames` server: its address, and the HTTP agent used to reach it.
+//! The `STDGames` server: its address, the HTTP agent used to reach it, and
+//! the game metadata it serves ([`fetch_metadata`], cached on disk).
 //!
 //! The address comes from `$STDG_SERVER`, else from `STDG_SERVER_URL` at
 //! build time; with neither, the launcher is local only. `STDG_SERVER=`
@@ -16,6 +17,13 @@
 //! ```
 
 use std::{fmt, str::FromStr, sync::OnceLock, time::Duration};
+
+mod remote_metadata;
+
+pub use remote_metadata::{
+    Lang, MetadataCache, MetadataClient, MetadataError, MetadataKey, MetadataServer,
+    RemoteMetadata, RemoteMovie, fetch_metadata,
+};
 
 use ureq::{
     Agent,
