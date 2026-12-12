@@ -198,6 +198,11 @@ export global Rt {
     in-out property <bool> log-open;
     in property <string> log-title;
     in property <[LogLine]> log;
+    // The same lines as one text, selectable across lines.
+    in property <string> log-text;
+    // "Copy all" just copied the log.
+    in property <bool> log-copied;
+    callback copy-log();
 
     // Steam login (`steam::account`).
     in property <bool> steam-connected;

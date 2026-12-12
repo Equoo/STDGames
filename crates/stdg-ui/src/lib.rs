@@ -3,7 +3,8 @@
 //! Built into the `stdgames` binary (`stdg-cli`): `stdgames` with no command,
 //! or `stdgames ui`, opens the window; `cargo run -p stdg-cli --profile gui`
 //! from the workspace root takes games from `examples/library`.
-//! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead.
+//! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead;
+//! `--select-snapshots DIR` drags a selection over the log viewer.
 //!
 //! Env: `STDG_POC_AUTOSCROLL=1` scrolls and toggles the sidebar on its own,
 //! `STDG_POC_AUTOPAGE=1` goes Library → game page → Home and switches theme,
@@ -136,6 +137,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         .and_then(|i| args.get(i + 1))
     {
         return headless::run_runtime(Path::new(dir));
+    }
+    if let Some(dir) = args
+        .iter()
+        .position(|a| a == "--select-snapshots")
+        .and_then(|i| args.get(i + 1))
+    {
+        return headless::run_select(Path::new(dir));
     }
     if let Some(dir) = args
         .iter()

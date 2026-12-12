@@ -2,7 +2,7 @@
 
 import { Theme, Store, Rt } from "../theme.slint";
 import { RunNotice, ActivityStrip, SavesPanel } from "../runtime.slint";
-import { SlashButton, ButtonKind, Tag, Icon, Heading, Slash } from "../widgets.slint";
+import { SlashButton, ButtonKind, Tag, Icon, Heading, Slash, Selectable } from "../widgets.slint";
 import { MenuFrame, MenuItem, ChoiceMenu } from "../menu.slint";
 
 component CloudItem inherits Rectangle {
@@ -194,7 +194,7 @@ component AboutColumn inherits VerticalLayout {
             text: "About";
         }
 
-        Text {
+        Selectable {
             text: Store.detail.description;
             font-size: 16px;
             color: Theme.text-soft;
