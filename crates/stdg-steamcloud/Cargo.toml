@@ -10,14 +10,14 @@ base64 = "0.23.1"
 flate2 = "1.1.11"
 getrandom = "0.4.4"
 num-bigint = "0.5.1"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls.workspace = true
 serde_json.workspace = true
 sha1 = "0.11.0"
 stdg-core = { workspace = true }
 stdg-saves = { workspace = true }
 thiserror.workspace = true
 tracing.workspace = true
-ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+ureq.workspace = true
 webpki-roots = "1.0.12"
 
 [dev-dependencies]

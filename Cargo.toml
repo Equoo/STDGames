@@ -70,6 +70,17 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 tempfile = "3"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
+# HTTP client; rustls with the ring provider, installed by each agent.
+ureq = { version = "3.6.0", default-features = false, features = [
+	"rustls-no-provider",
+	"rustls-webpki-roots",
+] }
+rustls = { version = "0.23", default-features = false, features = [
+	"ring",
+	"std",
+	"tls12",
+] }
+tiny_http = "0.12"
 
 [workspace.lints.rust]
 # `deny`, not `forbid`: stdg-exec needs two libc calls.
