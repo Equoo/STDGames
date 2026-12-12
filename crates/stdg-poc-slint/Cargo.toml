@@ -3,6 +3,7 @@ name = "stdg-poc-slint"
 description = "POC: the launcher UI in Slint (backdrop blur, contrast-adaptive top bar)."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

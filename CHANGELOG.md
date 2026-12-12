@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `LICENSE`: the project is free software under the GNU GPL v3 (`GPL-3.0-only`).
 - Configs from the STDGames server (`docs/server.md`): `games/`, `clients/`,
   `defaults/` and `emulators/` are copied into
   `<data home>/stdgames/server-cache/config/` at startup (CLI and UI),

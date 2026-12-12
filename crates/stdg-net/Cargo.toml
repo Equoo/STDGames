@@ -3,6 +3,7 @@ name = "stdg-net"
 description = "HTTP for the launcher: server URLs, the HTTPS policy, extra CAs and the shared agent."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

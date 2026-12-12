@@ -43,3 +43,7 @@ with the UI, Conty and sshfs inside.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+GPL-3.0-only. See [LICENSE](LICENSE).
