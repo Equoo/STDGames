@@ -15,7 +15,8 @@
 //!
 //! Under them: [`plan`] resolves a game's launch plan with [`registry`] and
 //! [`defaults`]; [`emulator`] ties ROM games to their emulator client;
-//! [`paths`] is where the per-user data goes.
+//! [`paths`] is where the per-user data goes; [`server`] is the `STDGames`
+//! server's address and the HTTP agent that reaches it.
 //!
 //! Launching a game is not here: run `stdgames run --game <id> --mode <mode>`
 //! as a subprocess (it owns the game's process and its signals).
@@ -49,6 +50,7 @@ pub mod paths;
 pub mod plan;
 pub mod registry;
 pub mod saves;
+pub mod server;
 pub mod steam;
 pub mod storage;
 
