@@ -12,7 +12,7 @@ pub(crate) use stdg_launcher::clients::{is_running, parse_need};
 pub(crate) enum ClientCommand {
     /// Start a client in the background and wait until it is ready.
     Start {
-        /// Client id: clients/<id>.toml.
+        /// Client id: `clients/<id>.toml`.
         id: String,
         #[arg(long, default_value = DEFAULT_MODE)]
         mode: String,
