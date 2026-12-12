@@ -36,6 +36,7 @@ with the UI, Conty and sshfs inside.
 - [Saves and Steam Cloud](docs/saves.md)
 - [Clients](docs/clients.md): Steam, Epic, emulators
 - [Downloads](docs/downloads.md): installs, LAN sharing, playing over sshfs
+- [Server](docs/server.md): the server address, game metadata and its cache
 
 ## Contributing
 

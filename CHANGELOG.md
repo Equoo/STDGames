@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Game metadata from the STDGames server (`docs/server.md`). The address is
+  `$STDG_SERVER`, else `STDG_SERVER_URL` at build time, else none (local
+  only); `STDG_SERVER=` forces local only. `stdgames server [--ping]` shows
+  which is used. Each value a `[metadata]` section leaves out comes from the
+  server, in the user's language, cached under
+  `<data home>/stdgames/server-cache/metadata/` for offline use. Games
+  without a Steam `app_id` can set `[metadata] igdb_id`. The UI fetches it in
+  the background.
 - `tools/bundle.sh`: builds the launcher in an Ubuntu Jammy container and
   bundles it with Conty and sshfs into one self-extracting executable (the UI,
   or `stdgames` given arguments). `--global FILE` and `--games DIR` bundle
@@ -145,6 +153,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Steam's public store assets fill in missing images only when no server is
+  configured. HTTP clients share one `ureq`/`rustls` setup
+  (`stdg_launcher::server::http_agent`, workspace dependencies).
 - ROM games keep game-dir writes in the save profile by default: emulators
   save next to the ROM.
 - Windows prefixes default to `${storage.scratch}/prefixes/<game>`, one per
