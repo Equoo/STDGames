@@ -13,7 +13,11 @@ use slint::{
     Color, ComponentHandle as _, Image, Model as _, ModelRc, SharedString, Timer, VecModel,
 };
 use stdg_core::target::TargetKind;
-use stdg_launcher::{library, metadata::ImageSource};
+use stdg_launcher::{
+    library,
+    metadata::ImageSource,
+    server::{self, MetadataError, MetadataServer},
+};
 
 use crate::{AppWindow, Chip, GameDetail, GameItem, Nav, Store, Theme, actions};
 use crate::{clipboard, images, prefs};
@@ -37,6 +41,8 @@ struct Entry {
 pub struct State {
     /// `stdg_launcher::library::default_game_dirs()`: where the runtime looks too.
     dirs: Vec<PathBuf>,
+    /// Where metadata missing from configs comes from; `None`: local only.
+    server: Option<MetadataServer>,
     entries: Vec<Entry>,
     favorites: BTreeSet<String>,
     descending: bool,
@@ -56,6 +62,7 @@ impl State {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |d| d.as_nanos() as u64 | 1),
             dirs: library::default_game_dirs(),
+            server: MetadataServer::current(),
             ..Self::default()
         };
         let prefs = prefs::load();
@@ -70,7 +77,7 @@ impl State {
     fn rescan(&mut self) {
         let current = self.current.map(|i| self.entries[i].item.id.clone());
         let featured = self.entries.get(self.featured).map(|e| e.item.id.clone());
-        let scan = library::scan(&self.dirs);
+        let scan = library::scan_with(&self.dirs, self.server.as_ref());
         for error in &scan.errors {
             eprintln!("skipped config: {error}");
         }
@@ -460,8 +467,61 @@ pub fn install(ui: &AppWindow) -> Rc<RefCell<State>> {
             });
         });
     }
-    download_missing_art(&state, ui);
+    if state.borrow().server.is_some() {
+        refresh_metadata(&state, ui);
+    } else {
+        download_missing_art(&state, ui);
+    }
     state
+}
+
+/// Asks the server for every game's metadata on a worker thread (the
+/// library shows the cached copies meanwhile), then reads the library again
+/// and downloads the art still missing. `STDG_POC_NO_DOWNLOAD=1` skips it.
+fn refresh_metadata(state: &Rc<RefCell<State>>, ui: &AppWindow) {
+    if std::env::var_os("STDG_POC_NO_DOWNLOAD").is_some() {
+        return;
+    }
+    let (server, keys) = {
+        let state = state.borrow();
+        let Some(server) = state.server.clone() else {
+            return;
+        };
+        let keys: Vec<_> = state
+            .entries
+            .iter()
+            .filter_map(|e| e.game.metadata_key.map(|key| (e.game.id.0.clone(), key)))
+            .collect();
+        (server, keys)
+    };
+    share(state, ui);
+    std::thread::spawn(move || {
+        // One check first: a server that is down would make every request wait.
+        if let Err(error) = server::ping(&server.url) {
+            eprintln!("metadata server: {error:#}; using cached metadata");
+        } else {
+            for (id, key) in keys {
+                match server.fetch(key) {
+                    Ok(_) | Err(MetadataError::UnknownGame(_)) => {}
+                    Err(error) => eprintln!("metadata for {id} ({key}): {error}"),
+                }
+            }
+        }
+        let _ = slint::invoke_from_event_loop(|| {
+            let Some((state, weak)) = STATE.with(|s| s.borrow().clone()) else {
+                return;
+            };
+            let Some(ui) = weak.upgrade() else { return };
+            state.borrow_mut().rescan();
+            state.borrow().apply(&ui);
+            download_missing_art(&state, &ui);
+        });
+    });
+}
+
+/// Keeps the state and its window where worker threads' posts reach them.
+fn share(state: &Rc<RefCell<State>>, ui: &AppWindow) {
+    STATE.with(|s| *s.borrow_mut() = Some((state.clone(), ui.as_weak())));
 }
 
 /// Downloads the art missing from the image cache on a worker thread, and
@@ -475,7 +535,7 @@ fn download_missing_art(state: &Rc<RefCell<State>>, ui: &AppWindow) {
         return;
     }
     // The state lives on the UI thread: reached again from there by a thread local.
-    STATE.with(|s| *s.borrow_mut() = Some((state.clone(), ui.as_weak())));
+    share(state, ui);
     std::thread::spawn(move || {
         for (id, url, path) in missing {
             if let Err(error) = images::download(&url, &path) {

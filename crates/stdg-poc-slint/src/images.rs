@@ -4,10 +4,8 @@
 use std::{path::Path, sync::OnceLock, time::Duration};
 
 use anyhow::Context as _;
-use ureq::{
-    Agent,
-    tls::{RootCerts, TlsConfig, TlsProvider},
-};
+use stdg_launcher::server;
+use ureq::Agent;
 
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -31,25 +29,5 @@ pub fn download(url: &str, path: &Path) -> anyhow::Result<()> {
 
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        #[allow(
-            deprecated,
-            reason = "ring lacks post-quantum key exchange; enough here"
-        )]
-        let provider = rustls::crypto::ring::default_provider();
-        // Fails only when a provider is already installed, which is fine.
-        let _ = provider.install_default();
-        Agent::config_builder()
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::Rustls)
-                    .root_certs(RootCerts::WebPki)
-                    .build(),
-            )
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(60)))
-            .http_status_as_error(false)
-            .build()
-            .into()
-    })
+    AGENT.get_or_init(|| server::http_agent(Duration::from_secs(60)))
 }
