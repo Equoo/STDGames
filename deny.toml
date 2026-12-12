@@ -6,14 +6,43 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # 0.25.2 and 0.25.3 break ab_glyph 0.2.32 (pulled in by Slint), so the
+    # yanked 0.25.1 stays until ab_glyph or Slint moves on.
+    { crate = "owned_ttf_parser@0.25.1", reason = "newer 0.25.x break ab_glyph 0.2.32 (Slint)" },
+]
 
 [licenses]
 version = 2
 confidence-threshold = 0.8
+# Permissive licences: use, change and ship freely, keeping the notice.
 allow = [
     "MIT",
     "Apache-2.0",
     "Unicode-3.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Zlib",
+    "NCSA",                 # BSD-like; libfuzzer-sys, via image's AV1 encoder
+    "CDLA-Permissive-2.0",  # data licence of webpki-roots (the root certs)
+]
+
+# Slint is offered under GPL-3.0-only OR its own royalty-free/commercial
+# licences. STDGames is open source, so we take it under GPL-3.0-only; the
+# copyleft is allowed for Slint's crates only, not for new dependencies.
+exceptions = [
+    { allow = ["GPL-3.0-only"], crate = "slint" },
+    { allow = ["GPL-3.0-only"], crate = "slint-build" },
+    { allow = ["GPL-3.0-only"], crate = "slint-macros" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-backend-selector" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-backend-winit" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-common" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-compiler" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-core" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-core-macros" },
+    { allow = ["GPL-3.0-only"], crate = "i-slint-renderer-skia" },
 ]
 
 [licenses.private]
