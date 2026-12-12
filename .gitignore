@@ -44,4 +44,4 @@ examples/conty.sh
 examples/sshfs
 
 # Slint front: headless snapshots, regenerated with its --*-snapshots flags
-crates/stdg-poc-slint/snapshots/
+crates/stdg-ui/snapshots/

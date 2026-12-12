@@ -15,8 +15,14 @@ apart from the game files.
 
 ## Quick start
 
+One binary, `stdgames`: with no command it opens the launcher window; with a
+command it is the CLI.
+
 ```sh
 cargo build --release
+
+# Open the launcher
+cargo run -p stdg-cli --profile gui
 
 # See what a launch would do, without running it
 cargo run -p stdg-cli -- explain --game windows-example --mode desktop
@@ -26,7 +32,8 @@ cargo run -p stdg-cli -- run --game repo --mode steam
 ```
 
 Game configs live in `games/` (examples in `examples/games/`). The toolchain is
-pinned in `rust-toolchain.toml`; `rustup` installs it on first use.
+pinned in `rust-toolchain.toml`; `rustup` installs it on first use. A
+CLI-only build without Slint: `cargo build -p stdg-cli --no-default-features`.
 
 To ship it as one file, `tools/bundle.sh` builds a self-extracting executable
 with the UI, Conty and sshfs inside.

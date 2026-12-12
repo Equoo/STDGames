@@ -5073,6 +5073,7 @@ dependencies = [
  "stdg-runners-emulator",
  "stdg-saves",
  "stdg-settings",
+ "stdg-ui",
  "toml",
  "toml_edit",
  "tracing",
@@ -5231,25 +5232,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stdg-poc-slint"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "i-slint-renderer-skia",
- "libc",
- "png",
- "serde",
- "slint",
- "slint-build",
- "stdg-core",
- "stdg-launcher",
- "toml",
- "ureq",
- "zeroize",
-]
-
-[[package]]
 name = "stdg-registry"
 version = "0.1.0"
 dependencies = [
@@ -5321,6 +5303,25 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "stdg-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "i-slint-renderer-skia",
+ "libc",
+ "png",
+ "serde",
+ "slint",
+ "slint-build",
+ "stdg-core",
+ "stdg-launcher",
+ "toml",
+ "ureq",
+ "zeroize",
 ]
 
 [[package]]

@@ -13,7 +13,7 @@ Compat, SteamApi, Supervision, Tooling.
 | `stdg-runners-*`, `stdg-layers-*` | the runners and layers |
 | `stdg-saves`, `stdg-settings`, `stdg-steamcloud` | saves, presets, Steam Cloud |
 | `stdg-depot`, `stdg-download` | download format and client |
-| `stdg-launcher`, `stdg-cli`, `stdg-poc-slint` | the API, the `stdgames` CLI, the UI |
+| `stdg-launcher`, `stdg-cli`, `stdg-ui` | the API, the `stdgames` binary (CLI, and the UI with no command), the UI |
 
 To see a plan, or get a shell inside it instead of the game:
 

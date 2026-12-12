@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A stand-in for the `stdgames` CLI, for the launcher's headless tests:
-# STDG_BIN=crates/stdg-poc-slint/tests/stub-stdgames.sh. Only what the
+# STDG_BIN=crates/stdg-ui/tests/stub-stdgames.sh. Only what the
 # launcher still runs as a subprocess: `run` (launches) and `client start`
 # (clients that need a terminal). The rest goes through the stdg-launcher
 # API, faked in memory by src/fake.rs. It never launches anything.

@@ -1,8 +1,9 @@
-//! POC: the `STDGames` launcher in Slint, after the art direction (v2 mockups).
+//! The `STDGames` launcher UI in Slint, after the art direction (v2 mockups).
 //!
-//! `cargo run -p stdg-poc-slint --release` opens the window (run from the
-//! workspace root: games come from `examples/library`).
-//! `... -- --snapshots DIR` renders frames headlessly into PNGs instead.
+//! Built into the `stdgames` binary (`stdg-cli`): `stdgames` with no command,
+//! or `stdgames ui`, opens the window; `cargo run -p stdg-cli --profile gui`
+//! from the workspace root takes games from `examples/library`.
+//! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead.
 //!
 //! Env: `STDG_POC_AUTOSCROLL=1` scrolls and toggles the sidebar on its own,
 //! `STDG_POC_AUTOPAGE=1` goes Library → game page → Home and switches theme,
@@ -70,8 +71,9 @@ use ui::{
     SplashWindow, StorageRow, Store, Theme,
 };
 
-fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// Opens the launcher window and runs until it closes; `args` (after
+/// `stdgames ui`) may ask for headless snapshots instead.
+pub fn run(args: &[String]) -> anyhow::Result<()> {
     if let Some(dir) = args
         .iter()
         .position(|a| a == "--snapshots")
@@ -148,7 +150,7 @@ fn main() -> anyhow::Result<()> {
         .select()
         .context("select the winit + Skia backend")?;
     // The Wayland app id / X11 class, to find the windows in `hyprctl clients`.
-    slint::set_xdg_app_id("stdg-poc-slint").context("set the app id")?;
+    slint::set_xdg_app_id("stdgames").context("set the app id")?;
     let splash = (std::env::var_os("STDG_POC_NO_SPLASH").is_none())
         .then(SplashWindow::new)
         .transpose()?;

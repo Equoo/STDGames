@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- One binary: the UI is built into `stdgames`, which opens the window when
+  run with no command (or `stdgames ui`). The Slint crate `stdg-poc-slint` is
+  now the library `stdg-ui`; `stdg-cli`'s `ui` feature (default) pulls it in.
+  The bundle ships only `stdgames`.
+
 ### Added
 
 - `LICENSE`: the project is free software under the GNU GPL v3 (`GPL-3.0-only`).

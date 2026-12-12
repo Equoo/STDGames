@@ -83,12 +83,12 @@ docker run --rm $user -e HOME=/tmp \
 	-v "$target":/target -e CARGO_TARGET_DIR=/target \
 	-v "$target/registry":/opt/cargo/registry \
 	-e STDG_SERVER_URL="${STDG_SERVER_URL:-}" \
-	stdgames-build:jammy cargo build --locked -p stdg-cli -p stdg-poc-slint --profile gui
+	stdgames-build:jammy cargo build --locked -p stdg-cli --profile gui
 
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir "$dir/payload"
-cp "$target/gui/stdgames" "$target/gui/stdg-poc-slint" "$dir/payload/"
+cp "$target/gui/stdgames" "$dir/payload/"
 cp "$conty" "$dir/payload/conty.sh"
 cp "$sshfs" "$dir/payload/sshfs"
 chmod 755 "$dir/payload"/*
@@ -129,8 +129,8 @@ fi
 export PATH="\$dir:\$PATH" STDG_BIN="\$dir/stdgames"
 [ -d "\$dir/config" ] && export STDG_CONFIG_DIR="\$dir/config"
 [ -z "\${STDG_SERVER_CA:-}" ] && [ -f "\$dir/server-ca.crt" ] && export STDG_SERVER_CA="\$dir/server-ca.crt"
-[ \$# -gt 0 ] && exec "\$dir/stdgames" "\$@"
-exec "\$dir/stdg-poc-slint"
+# No arguments: stdgames opens the UI.
+exec "\$dir/stdgames" "\$@"
 __PAYLOAD__
 STUB
 cat "$dir/payload.tar" >>"$out"

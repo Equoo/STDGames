@@ -1,6 +1,6 @@
 [package]
-name = "stdg-poc-slint"
-description = "POC: the launcher UI in Slint (backdrop blur, contrast-adaptive top bar)."
+name = "stdg-ui"
+description = "The launcher UI in Slint (backdrop blur, contrast-adaptive top bar), built into `stdgames`."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

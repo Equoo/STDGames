@@ -6,6 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The Slint UI, opened by `stdgames` with no command. Off: a CLI-only binary
+# (no Slint/Skia to build).
+default = ["ui"]
+ui = ["dep:stdg-ui"]
+
 [[bin]]
 name = "stdgames"
 path = "src/main.rs"
@@ -18,6 +24,7 @@ stdg-saves = { workspace = true }
 stdg-settings = { workspace = true }
 stdg-download = { workspace = true }
 stdg-launcher = { workspace = true }
+stdg-ui = { workspace = true, optional = true }
 rpassword = { workspace = true }
 toml = { workspace = true }
 serde = { workspace = true }

@@ -307,7 +307,7 @@ mod tests {
 
     /// The read-only calls against this machine's runtime, from the
     /// workspace root (where the configs are):
-    /// `cargo test -p stdg-poc-slint real_read_only -- --ignored --nocapture`.
+    /// `cargo test -p stdg-ui real_read_only -- --ignored --nocapture`.
     /// Never install, login, sync, start or stop: those stay untested here.
     #[test]
     #[ignore = "reads the user's real runtime state"]

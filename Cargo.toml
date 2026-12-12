@@ -21,7 +21,7 @@ members = [
 	"crates/stdg-download",
 	"crates/stdg-launcher",
 	"crates/stdg-cli",
-	"crates/stdg-poc-slint",
+	"crates/stdg-ui",
 ]
 
 [workspace.package]
@@ -51,6 +51,7 @@ stdg-depot = { path = "crates/stdg-depot" }
 stdg-net = { path = "crates/stdg-net" }
 stdg-download = { path = "crates/stdg-download" }
 stdg-launcher = { path = "crates/stdg-launcher" }
+stdg-ui = { path = "crates/stdg-ui" }
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -114,10 +115,9 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# The launcher front: release, but a panic in a runtime call unwinds, so the
-# front's `catch_unwind` turns it into an error state instead of closing the
-# app. Build `stdgames` with it too, so the front finds it next to itself:
-# `cargo build -p stdg-cli -p stdg-poc-slint --profile gui`.
+# The `stdgames` release (UI + CLI): release, but a panic in a runtime call
+# unwinds, so the UI's `catch_unwind` turns it into an error state instead of
+# closing the app: `cargo build -p stdg-cli --profile gui`.
 [profile.gui]
 inherits = "release"
 panic = "unwind"

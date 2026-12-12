@@ -1,4 +1,5 @@
-//! `stdgames`: debug CLI for the `STDGames` launch runtime.
+//! `stdgames`: the `STDGames` launcher. With no command it opens the UI
+//! (`stdg-ui`, feature `ui`); commands are the CLI to the launch runtime.
 
 mod client;
 mod download;
@@ -29,15 +30,22 @@ pub(crate) const PROFILE_HELP: &str =
 #[command(
     name = "stdgames",
     version,
-    about = "STDGames launch runtime — debug CLI"
+    about = "STDGames launcher: opens the UI with no command, else runs the command"
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Open the launcher window (the default with no command).
+    #[cfg(feature = "ui")]
+    Ui {
+        /// Development options, e.g. `--snapshots DIR` (headless PNG frames).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        args: Vec<String>,
+    },
     /// Print the resolved plan without launching anything.
     Explain {
         #[arg(long, help = GAME_HELP)]
@@ -134,6 +142,19 @@ enum Command {
     },
 }
 
+impl Command {
+    /// Whether to sync the server's configs before running: not for `server`
+    /// (it reports on the server itself), nor `ui` (it syncs in the background).
+    fn syncs_configs(&self) -> bool {
+        match self {
+            Self::Server { .. } => false,
+            #[cfg(feature = "ui")]
+            Self::Ui { .. } => false,
+            _ => true,
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 enum SessionCommand {
     /// Stop the clients with `stop_after = "session"`, saving their `persist` files.
@@ -146,15 +167,19 @@ fn main() -> ExitCode {
         .without_time()
         .init();
 
-    let cli = Cli::parse();
-    // Every other command reads configs: get the server's first.
-    if !matches!(cli.command, Command::Server { .. })
+    let Some(command) = Cli::parse().command else {
+        return open_ui(&[]);
+    };
+    // Commands read configs: get the server's first.
+    if command.syncs_configs()
         && let Err(e) = server::sync_at_startup()
     {
         tracing::error!("{e:#}");
         return ExitCode::FAILURE;
     }
-    let result = match cli.command {
+    let result = match command {
+        #[cfg(feature = "ui")]
+        Command::Ui { args } => return open_ui(&args),
         Command::Explain {
             game,
             mode,
@@ -206,6 +231,27 @@ fn main() -> ExitCode {
         tracing::error!("{e:#}");
         ExitCode::FAILURE
     })
+}
+
+/// Runs the launcher window until it closes.
+#[cfg(feature = "ui")]
+fn open_ui(args: &[String]) -> ExitCode {
+    stdg_ui::run(args).map_or_else(
+        |e| {
+            tracing::error!("{e:#}");
+            ExitCode::FAILURE
+        },
+        |()| ExitCode::SUCCESS,
+    )
+}
+
+/// Built without the `ui` feature: there is no window, show the commands.
+#[cfg(not(feature = "ui"))]
+fn open_ui(_args: &[String]) -> ExitCode {
+    use clap::CommandFactory as _;
+    // Help goes to stdout; nothing to do if that fails.
+    let _ = Cli::command().print_help();
+    ExitCode::from(2)
 }
 
 /// `--remote`: the game's files from the remote storage, else its install.

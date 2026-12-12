@@ -16,17 +16,13 @@ use std::{
     thread,
 };
 
-/// The `stdgames` binary: `$STDG_BIN`, else the one next to this executable
-/// (`target/<profile>/`), else `stdgames` from `PATH`.
+/// The `stdgames` binary the UI runs commands with: `$STDG_BIN`, else this
+/// executable (the UI is built into `stdgames`), else `stdgames` from `PATH`.
 pub fn binary() -> PathBuf {
     if let Some(path) = std::env::var_os("STDG_BIN").filter(|p| !p.is_empty()) {
         return PathBuf::from(path);
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("stdgames")))
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| PathBuf::from("stdgames"))
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("stdgames"))
 }
 
 /// Whether [`binary`] can be run at all (a path that exists, or found in `PATH`).
