@@ -20,7 +20,7 @@ use clap::{Parser, Subcommand};
 use crate::run::Program;
 
 pub(crate) const GAME_HELP: &str = "Game id: looks up <id>.toml in games/, clients/, examples/games/, examples/clients/ \
-     (in the working dir, then $STDG_CONFIG_DIR)";
+     (in the working dir, the server's config cache, then $STDG_CONFIG_DIR)";
 pub(crate) const MODE_HELP: &str = "Mode id: must be declared and enabled in the game's config";
 pub(crate) const PROFILE_HELP: &str =
     "Save profile for this launch (default: the game's current one)";
@@ -124,6 +124,8 @@ enum Command {
         /// Also check that it answers (`/healthz`).
         #[arg(long)]
         ping: bool,
+        #[command(subcommand)]
+        command: Option<server::ServerCommand>,
     },
     /// A player's session (café kiosk, logout hook).
     Session {
@@ -145,6 +147,13 @@ fn main() -> ExitCode {
         .init();
 
     let cli = Cli::parse();
+    // Every other command reads configs: get the server's first.
+    if !matches!(cli.command, Command::Server { .. })
+        && let Err(e) = server::sync_at_startup()
+    {
+        tracing::error!("{e:#}");
+        return ExitCode::FAILURE;
+    }
     let result = match cli.command {
         Command::Explain {
             game,
@@ -187,7 +196,7 @@ fn main() -> ExitCode {
         }
         Command::Download { command } => download::run(command).map(|()| ExitCode::SUCCESS),
         Command::Storage => storage::run().map(|()| ExitCode::SUCCESS),
-        Command::Server { ping } => server::run(ping).map(|()| ExitCode::SUCCESS),
+        Command::Server { ping, command } => server::run(ping, command).map(|()| ExitCode::SUCCESS),
         Command::Session {
             command: SessionCommand::End,
         } => client::session_end().map(|()| ExitCode::SUCCESS),
