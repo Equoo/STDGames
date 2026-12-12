@@ -2,7 +2,7 @@
 // login and token dialogs, save profiles and install panels.
 
 import { Theme, Store, Rt, LogLine, Profile } from "theme.slint";
-import { SlashButton, ButtonKind, Panel, Eyebrow, Slash, Icon, CutCorner } from "widgets.slint";
+import { SlashButton, ButtonKind, Panel, Eyebrow, Slash, Icon, CutCorner, Selectable } from "widgets.slint";
 
 // A one-line text field on a slash, pink when focused.
 export component InputBox inherits Rectangle {
@@ -209,10 +209,20 @@ export component LogOverlay inherits Modal {
         padding: 24px;
         spacing: 14px;
         HorizontalLayout {
+            spacing: 10px;
             Eyebrow {
                 text: Rt.log-title.to-uppercase();
                 horizontal-stretch: 1;
                 vertical-alignment: center;
+            }
+
+            SlashButton {
+                text: Rt.log-copied ? "Copied" : "Copy all";
+                icon: @image-url("assets/icons/copy.svg");
+                enabled: Rt.log.length > 0;
+                clicked => {
+                    Rt.copy-log();
+                }
             }
 
             SlashButton {
@@ -229,18 +239,20 @@ export component LogOverlay inherits Modal {
             border-radius: 4px;
             clip: true;
             flick := Flickable {
+                // A drag selects text; the wheel still scrolls.
+                interactive: false;
                 content-height: lines.preferred-height;
                 // Follows the end, as a terminal does.
                 content-y: min(0, self.height - lines.preferred-height);
                 lines := VerticalLayout {
                     padding: 12px;
-                    spacing: 2px;
                     alignment: start;
-                    for line in Rt.log: Text {
-                        text: line.text;
+                    // One text, so a selection can span lines.
+                    if Rt.log.length > 0: Selectable {
+                        text: Rt.log-text;
                         font-family: Theme.mono-font;
                         font-size: 12px;
-                        color: line.err ? (Theme.light ? #A0182E : #FF9DAA) : Theme.text-soft;
+                        color: Theme.text-soft;
                         wrap: char-wrap;
                     }
                     if Rt.log.length == 0: Text {
@@ -311,7 +323,7 @@ export component LoginDialog inherits Modal {
                 Rt.guard(root.code);
             }
         }
-        if Rt.login-message != "": Text {
+        if Rt.login-message != "": Selectable {
             text: Rt.login-message;
             font-size: 13px;
             color: Rt.login-phase == "error" ? (Theme.light ? #A0182E : #FFB3BD) : Theme.text-mid;
@@ -376,7 +388,7 @@ export component TokenDialog inherits Modal {
             }
         }
 
-        if Rt.token-message != "": Text {
+        if Rt.token-message != "": Selectable {
             text: Rt.token-message;
             font-size: 13px;
             color: Rt.token-phase == "error" ? (Theme.light ? #A0182E : #FFB3BD) : Theme.text-mid;
@@ -481,7 +493,7 @@ export component SavesPanel inherits Panel {
         for profile in Rt.profiles: ProfileRow {
             profile: profile;
         }
-        if Rt.profiles-message != "": Text {
+        if Rt.profiles-message != "": Selectable {
             text: Rt.profiles-message;
             font-size: 13px;
             color: Theme.text-muted;

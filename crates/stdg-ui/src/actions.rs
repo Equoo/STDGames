@@ -276,6 +276,22 @@ pub fn install(ui: &AppWindow) {
             a.refresh_log(ui);
         });
     });
+    rt.on_copy_log(|| {
+        with(|_, ui| {
+            let rt = ui.global::<Rt>();
+            if let Err(error) = crate::clipboard::copy(&rt.get_log_text()) {
+                eprintln!("copy log: {error}");
+                return;
+            }
+            rt.set_log_copied(true);
+            let weak = ui.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Rt>().set_log_copied(false);
+                }
+            });
+        });
+    });
     rt.on_login(|account, password| {
         // Our copy is wiped once Steam has it; Slint's own cannot be.
         let password = Zeroizing::new(password.to_string());
@@ -1203,6 +1219,14 @@ impl Actions {
             None => return,
         };
         rt.set_log_title(title.into());
+        rt.set_log_text(
+            log.lines
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into(),
+        );
         rt.set_log(model(log.lines.clone()));
     }
 

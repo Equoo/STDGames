@@ -1,7 +1,7 @@
 // The art direction's Settings mockup: appearance, Steam, library, community.
 
 import { Theme, Store, Rt, ClientRow, DownloadRow } from "../theme.slint";
-import { SlashButton, ButtonKind, Panel, Icon, Eyebrow, Code, Slash } from "../widgets.slint";
+import { SlashButton, ButtonKind, Panel, Icon, Eyebrow, Code, Slash, Selectable } from "../widgets.slint";
 
 // A miniature of the launcher in one theme.
 component ThemeCard inherits Rectangle {
@@ -196,7 +196,9 @@ component ClientLine inherits HorizontalLayout {
         background: root.client.running ? #4ADE80 : Theme.text-disabled;
     }
 
-    Text {
+    Selectable {
+        single-line: true;
+        wrap: no-wrap;
         text: root.client.id;
         font-size: 14px;
         font-weight: 600;
@@ -205,12 +207,13 @@ component ClientLine inherits HorizontalLayout {
         width: 90px;
     }
 
-    Text {
+    Selectable {
+        single-line: true;
+        wrap: no-wrap;
         text: root.client.state;
         font-size: 13px;
         color: Theme.text-muted;
         vertical-alignment: center;
-        overflow: elide;
         horizontal-stretch: 1;
     }
 
@@ -239,24 +242,26 @@ component DownloadLine inherits HorizontalLayout {
     in property <DownloadRow> item;
     spacing: 12px;
     height: 30px;
-    Text {
+    Selectable {
+        single-line: true;
+        wrap: no-wrap;
         text: root.item.game;
         font-size: 13px;
         font-weight: 600;
         color: Theme.text;
         vertical-alignment: center;
         width: 150px;
-        overflow: elide;
     }
 
-    Text {
+    Selectable {
+        single-line: true;
+        wrap: no-wrap;
         text: root.item.version;
         font-family: Theme.mono-font;
         font-size: 12px;
         color: Theme.text-mid;
         vertical-alignment: center;
         width: 120px;
-        overflow: elide;
     }
 
     Text {
@@ -267,12 +272,13 @@ component DownloadLine inherits HorizontalLayout {
         width: 70px;
     }
 
-    Text {
+    Selectable {
+        single-line: true;
+        wrap: no-wrap;
         text: root.item.note;
         font-size: 12px;
         color: root.item.note == "update available" ? Theme.warn-text : Theme.text-muted;
         vertical-alignment: center;
-        overflow: elide;
         horizontal-stretch: 1;
     }
 }
@@ -436,12 +442,12 @@ component LibraryPanel inherits Panel {
                     width: 64px;
                 }
 
-                Text {
+                Selectable {
                     text: storage.path;
                     font-family: Theme.mono-font;
                     font-size: 12px;
                     color: storage.usable ? Theme.text-mid : Theme.warn-text;
-                    overflow: elide;
+                    wrap: char-wrap;
                     horizontal-stretch: 1;
                 }
 
@@ -534,7 +540,7 @@ component DownloadsPanel inherits Panel {
         for row in Rt.server-games: DownloadLine {
             item: row;
         }
-        if Rt.downloads-message != "": Text {
+        if Rt.downloads-message != "": Selectable {
             text: Rt.downloads-message;
             font-size: 13px;
             color: Theme.text-mid;
@@ -580,7 +586,7 @@ component ClientsPanel inherits Panel {
         for client in Rt.clients: ClientLine {
             client: client;
         }
-        if Rt.clients-message != "" || Rt.clients.length == 0: Text {
+        if Rt.clients-message != "" || Rt.clients.length == 0: Selectable {
             text: Rt.clients-message != "" ? Rt.clients-message : "Reading the clients…";
             font-size: 13px;
             color: Theme.text-mid;

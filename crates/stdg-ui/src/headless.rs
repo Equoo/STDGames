@@ -2429,3 +2429,60 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
     crate::player::stop();
     Ok(())
 }
+
+/// The log viewer's text, selected by a mouse drag (one text across lines),
+/// and the settings page's selectable paths.
+pub fn run_select(dir: &Path) -> anyhow::Result<()> {
+    install_platform(dir)?;
+    let (ui, _state) = crate::build_ui()?;
+    ui.show()?;
+    resize(&ui, 1440, 900);
+    pointer(&ui, 5000.0, 5000.0);
+    page(&ui, 2, false);
+    save(dir, "select-settings", &ui)?;
+    let rt = ui.global::<Rt>();
+    let lines: Vec<crate::LogLine> = (1..=12)
+        .map(|i| crate::LogLine {
+            text: format!("line {i}: /home/user/.local/share/stdgames/saves/game-{i}").into(),
+            err: i == 7,
+        })
+        .collect();
+    rt.set_log_text(
+        lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .into(),
+    );
+    rt.set_log(slint::ModelRc::new(slint::VecModel::from(lines)));
+    rt.set_log_title("Launch log".into());
+    rt.set_log_open(true);
+    // A real window is active when clicked; focus (and the selection) needs it.
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    frames(&ui, 200);
+    save(dir, "select-log", &ui)?;
+    // Drag from the first line into the fourth.
+    let button = PointerEventButton::Left;
+    let at = |x: f32, y: f32| LogicalPosition::new(x, y);
+    pointer(&ui, 340.0, 271.0);
+    ui.window().dispatch_event(WindowEvent::PointerPressed {
+        position: at(340.0, 271.0),
+        button,
+    });
+    for step in 1..=10 {
+        let y = 271.0 + step as f32 * 5.0;
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: at(340.0 + step as f32 * 20.0, y),
+        });
+        frames(&ui, 16);
+    }
+    ui.window().dispatch_event(WindowEvent::PointerReleased {
+        position: at(540.0, 321.0),
+        button,
+    });
+    frames(&ui, 100);
+    save(dir, "select-log-selected", &ui)?;
+    Ok(())
+}

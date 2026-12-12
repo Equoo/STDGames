@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through `ffmpeg`, with sound, pause and seek; Steam's HLS trailers pick a
   720p variant. Only the open game's pictures are downloaded.
 - `[metadata] movies`: a game's own videos (files or URLs).
+- UI: logs, paths, ids and messages can be selected and copied (Ctrl+C,
+  Ctrl+A): the log viewer is one text, so a selection spans lines, and has a
+  "Copy all" button.
 - `LICENSE`: the project is free software under the GNU GPL v3 (`GPL-3.0-only`).
 - Configs from the STDGames server (`docs/server.md`): `games/`, `clients/`,
   `defaults/` and `emulators/` are copied into

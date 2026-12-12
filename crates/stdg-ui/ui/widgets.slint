@@ -551,7 +551,17 @@ export component Heading inherits Text {
     color: Theme.text;
 }
 
-// Monospace path box.
+// Text that can be selected with the mouse and copied (Ctrl+C, Ctrl+A),
+// read-only: Slint's `Text` is not selectable.
+export component Selectable inherits TextInput {
+    read-only: true;
+    single-line: false;
+    wrap: word-wrap;
+    selection-background-color: Theme.pink.with-alpha(0.45);
+    selection-foreground-color: Theme.strong;
+}
+
+// Monospace path box, selectable.
 export component Code inherits Rectangle {
     in property <string> text;
     background: Theme.ink.with-alpha(0.05);
@@ -562,7 +572,7 @@ export component Code inherits Rectangle {
         padding-right: 10px;
         padding-top: 8px;
         padding-bottom: 8px;
-        label := Text {
+        label := Selectable {
             text: root.text;
             font-family: Theme.mono-font;
             font-size: 13px;
