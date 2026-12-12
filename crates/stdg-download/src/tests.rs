@@ -36,7 +36,10 @@ impl Mem {
         })
         .expect("scan");
         let id = m.id();
-        self.manifests.lock().expect("lock").insert(id, m.to_bytes());
+        self.manifests
+            .lock()
+            .expect("lock")
+            .insert(id, m.to_bytes());
         *self.latest.lock().expect("lock") = Some(id);
         id
     }
@@ -44,15 +47,27 @@ impl Mem {
 
 impl Source for Mem {
     fn index(&self, _: &str) -> Result<GameIndex, Error> {
-        let latest = self.latest.lock().expect("lock").ok_or(Error::NotFound("demo".into()))?;
-        Ok(GameIndex { latest, versions: vec![] })
+        let latest = self
+            .latest
+            .lock()
+            .expect("lock")
+            .ok_or(Error::NotFound("demo".into()))?;
+        Ok(GameIndex {
+            latest,
+            versions: vec![],
+        })
     }
     fn manifest(&self, id: &Id) -> Result<Vec<u8>, Error> {
         Ok(self.manifests.lock().expect("lock")[id].clone())
     }
     fn chunk(&self, chunk: &ChunkRef) -> Result<Vec<u8>, Error> {
         let n = self.fetched.fetch_add(1, Ordering::SeqCst);
-        if self.fail_after.lock().expect("lock").is_some_and(|max| n >= max) {
+        if self
+            .fail_after
+            .lock()
+            .expect("lock")
+            .is_some_and(|max| n >= max)
+        {
             self.fetched.fetch_sub(1, Ordering::SeqCst);
             return Err(Error::Http("offline".into()));
         }
@@ -74,11 +89,21 @@ fn game(root: &Path, save: &str) {
 
 fn same(a: &Path, b: &Path) {
     for f in ["data/a.pak", "data/b.pak", "save.cfg", "run.sh"] {
-        assert_eq!(std::fs::read(a.join(f)).expect("read"), std::fs::read(b.join(f)).expect("read"), "{f}");
+        assert_eq!(
+            std::fs::read(a.join(f)).expect("read"),
+            std::fs::read(b.join(f)).expect("read"),
+            "{f}"
+        );
     }
     assert!(b.join("data/empty").is_dir());
-    assert_eq!(std::fs::read_link(b.join("link")).expect("link"), Path::new("data/a.pak"));
-    let mode = std::fs::metadata(b.join("run.sh")).expect("meta").permissions().mode();
+    assert_eq!(
+        std::fs::read_link(b.join("link")).expect("link"),
+        Path::new("data/a.pak")
+    );
+    let mode = std::fs::metadata(b.join("run.sh"))
+        .expect("meta")
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o755);
 }
 
@@ -98,7 +123,10 @@ fn installs_then_updates_with_only_new_chunks() {
     // The two identical files are fetched once.
     assert_eq!(server.fetched.load(Ordering::SeqCst), unique);
     assert_eq!(progress.done(), progress.total.load(Ordering::Relaxed));
-    assert_eq!(install(&dir, "demo", &server, 3, &progress).expect("again"), Outcome::UpToDate(v1));
+    assert_eq!(
+        install(&dir, "demo", &server, 3, &progress).expect("again"),
+        Outcome::UpToDate(v1)
+    );
 
     // A launch holds v1 while v2 installs: v1 stays until it is released.
     let (held, guard) = InUse::hold(&dir, "demo").expect("hold").expect("installed");
@@ -108,10 +136,20 @@ fn installs_then_updates_with_only_new_chunks() {
     server.fetched.store(0, Ordering::SeqCst);
     let progress = Progress::default();
     install(&dir, "demo", &server, 3, &progress).expect("update");
-    assert_eq!(server.fetched.load(Ordering::SeqCst), 1, "only save.cfg changed");
+    assert_eq!(
+        server.fetched.load(Ordering::SeqCst),
+        1,
+        "only save.cfg changed"
+    );
     assert!(progress.copied.load(Ordering::Relaxed) > 0);
     same(&src, &dir.join("demo/current"));
-    assert_eq!(installed(&dir, "demo").expect("installed").expect("some").id, v2);
+    assert_eq!(
+        installed(&dir, "demo")
+            .expect("installed")
+            .expect("some")
+            .id,
+        v2
+    );
     assert!(dir.join(format!("demo/{v1}")).is_dir());
     assert!(uninstall(&dir, "demo").is_err(), "in use");
     drop(guard);
@@ -136,7 +174,11 @@ fn an_interrupted_install_resumes() {
     *server.fail_after.lock().expect("lock") = None;
     let progress = Progress::default();
     install(&dir, "demo", &server, 1, &progress).expect("resume");
-    assert_eq!(server.fetched.load(Ordering::SeqCst), needed, "nothing fetched twice");
+    assert_eq!(
+        server.fetched.load(Ordering::SeqCst),
+        needed,
+        "nothing fetched twice"
+    );
     assert!(progress.resumed.load(Ordering::Relaxed) > 0);
     same(&src, &dir.join("demo/current"));
 }
@@ -241,7 +283,11 @@ fn a_cancelled_update_keeps_the_installed_version() {
 fn a_second_machine_installs_from_the_first_over_the_lan() {
     use crate::lan::{Lan, LanConfig, LanSource, Shares};
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (src, a, b) = (tmp.path().join("src"), tmp.path().join("a"), tmp.path().join("b"));
+    let (src, a, b) = (
+        tmp.path().join("src"),
+        tmp.path().join("a"),
+        tmp.path().join("b"),
+    );
     game(&src, "v1");
     let server = Mem::default();
     server.publish(&src, "1");
@@ -250,7 +296,15 @@ fn a_second_machine_installs_from_the_first_over_the_lan() {
 
     let shares = Shares::default();
     shares.sync_installed(&a).expect("shares");
-    let seeder = Lan::start(&LanConfig { port: 0, peers: vec![] }, shares, true).expect("lan a");
+    let seeder = Lan::start(
+        &LanConfig {
+            port: 0,
+            peers: vec![],
+        },
+        shares,
+        true,
+    )
+    .expect("lan a");
     let port = seeder.serving_port().expect("serving");
 
     // A dead peer first: skipped, then the seeder gives everything.
@@ -262,14 +316,25 @@ fn a_second_machine_installs_from_the_first_over_the_lan() {
     let source = LanSource::new(&lan, &server);
     install(&b, "demo", &source, 2, &Progress::default()).expect("install b");
     same(&src, &b.join("demo/current"));
-    assert_eq!(server.fetched.load(Ordering::SeqCst), 0, "nothing from the server");
+    assert_eq!(
+        server.fetched.load(Ordering::SeqCst),
+        0,
+        "nothing from the server"
+    );
     assert!(source.from_lan.load(Ordering::Relaxed) > 0);
     assert!(unique > 0);
 
     // No peer has it: the game server is used.
     let c = tmp.path().join("c");
-    let alone = Lan::start(&LanConfig { port: 0, peers: vec![] }, Shares::default(), false)
-        .expect("lan c");
+    let alone = Lan::start(
+        &LanConfig {
+            port: 0,
+            peers: vec![],
+        },
+        Shares::default(),
+        false,
+    )
+    .expect("lan c");
     let source = LanSource::new(&alone, &server);
     install(&c, "demo", &source, 2, &Progress::default()).expect("install c");
     assert_eq!(server.fetched.load(Ordering::SeqCst), unique);

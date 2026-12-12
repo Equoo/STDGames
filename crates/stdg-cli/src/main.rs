@@ -18,8 +18,7 @@ use clap::{Parser, Subcommand};
 
 use crate::run::Program;
 
-pub(crate) const GAME_HELP: &str =
-    "Game id: looks up <id>.toml in games/, clients/, examples/games/, examples/clients/ \
+pub(crate) const GAME_HELP: &str = "Game id: looks up <id>.toml in games/, clients/, examples/games/, examples/clients/ \
      (in the working dir, then $STDG_CONFIG_DIR)";
 pub(crate) const MODE_HELP: &str = "Mode id: must be declared and enabled in the game's config";
 pub(crate) const PROFILE_HELP: &str =

@@ -145,7 +145,9 @@ pub fn expand_global(input: &str, global: &crate::GlobalDefaults) -> Result<Stri
         storage: &storage_var,
     };
     if input.contains("${game.") || input.contains("${mode.") || input.contains("${runner.") {
-        return Err(format!("{input:?}: only env, storage and launcher variables here"));
+        return Err(format!(
+            "{input:?}: only env, storage and launcher variables here"
+        ));
     }
     expand(input, &vars)
 }

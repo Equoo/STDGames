@@ -450,7 +450,12 @@ impl<'a> Job<'a> {
         Ok(())
     }
 
-    fn download(&self, source: &dyn Source, threads: usize, progress: &Progress) -> Result<(), Error> {
+    fn download(
+        &self,
+        source: &dyn Source,
+        threads: usize,
+        progress: &Progress,
+    ) -> Result<(), Error> {
         let todo = self.todo();
         let next = AtomicUsize::new(0);
         let failure: Mutex<Option<Error>> = Mutex::new(None);
@@ -536,7 +541,10 @@ fn remove_old(gdir: &Path, keep: &Id) -> Result<(), Error> {
         }
         let inuse = side(gdir, &id, "inuse");
         let Some(_held) = exclusive(&inuse)? else {
-            tracing::info!("{}: in use, removed later", gdir.join(id.to_string()).display());
+            tracing::info!(
+                "{}: in use, removed later",
+                gdir.join(id.to_string()).display()
+            );
             continue;
         };
         let root = gdir.join(id.to_string());

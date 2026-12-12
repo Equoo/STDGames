@@ -35,7 +35,8 @@ pub fn chunk_reader(
         })?;
         let chunk = ChunkRef {
             id: Id::of(&piece.data),
-            size: u32::try_from(piece.length).map_err(|_| Error::Corrupt("chunk too big".into()))?,
+            size: u32::try_from(piece.length)
+                .map_err(|_| Error::Corrupt("chunk too big".into()))?,
         };
         sink(&chunk, &piece.data)?;
         size += piece.length as u64;

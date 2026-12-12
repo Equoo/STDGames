@@ -62,7 +62,10 @@ impl std::fmt::Debug for Remote {
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        #[expect(deprecated, reason = "ring lacks post-quantum key exchange; enough here")]
+        #[expect(
+            deprecated,
+            reason = "ring lacks post-quantum key exchange; enough here"
+        )]
         let provider = rustls::crypto::ring::default_provider();
         let _ = provider.install_default();
         Agent::config_builder()
@@ -134,8 +137,8 @@ impl Remote {
             size: Option<u64>,
         }
         let bytes = self.get("/v1/games", "game list")?;
-        let list: Vec<Entry> = serde_json::from_slice(&bytes)
-            .map_err(|e| Error::Http(format!("game list: {e}")))?;
+        let list: Vec<Entry> =
+            serde_json::from_slice(&bytes).map_err(|e| Error::Http(format!("game list: {e}")))?;
         Ok(list
             .into_iter()
             .map(|e| (e.game, e.version.unwrap_or_default(), e.size.unwrap_or(0)))

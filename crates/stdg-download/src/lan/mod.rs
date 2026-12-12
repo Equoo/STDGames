@@ -169,7 +169,11 @@ impl Lan {
         let mut out: Vec<SocketAddr> = lock(&inner.peers)
             .values()
             .filter(|p| p.seen.elapsed() < FORGET_AFTER)
-            .filter(|p| p.swarms.iter().any(|s| s.manifest == *manifest && s.complete()))
+            .filter(|p| {
+                p.swarms
+                    .iter()
+                    .any(|s| s.manifest == *manifest && s.complete())
+            })
             .map(|p| p.addr)
             .collect();
         for addr in lock(&inner.static_has).get(manifest).into_iter().flatten() {

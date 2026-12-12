@@ -25,15 +25,27 @@ fn an_insert_only_changes_the_chunks_around_it() {
     let old_ids: HashSet<Id> = old.iter().map(|c| c.id).collect();
     let fresh = new.iter().filter(|c| !old_ids.contains(&c.id)).count();
     assert!(fresh <= 2, "{fresh} new chunks");
-    assert_eq!(new.iter().map(|c| u64::from(c.size)).sum::<u64>(), after.len() as u64);
+    assert_eq!(
+        new.iter().map(|c| u64::from(c.size)).sum::<u64>(),
+        after.len() as u64
+    );
 }
 
 #[test]
 fn packed_chunks_are_checked() {
     let raw = noise("b", 1000);
-    let chunk = ChunkRef { id: Id::of(&raw), size: 1000 };
-    assert_eq!(unpack(&pack(&raw).expect("pack"), &chunk).expect("unpack"), raw);
-    let other = ChunkRef { id: Id::of(b"x"), size: 1000 };
+    let chunk = ChunkRef {
+        id: Id::of(&raw),
+        size: 1000,
+    };
+    assert_eq!(
+        unpack(&pack(&raw).expect("pack"), &chunk).expect("unpack"),
+        raw
+    );
+    let other = ChunkRef {
+        id: Id::of(b"x"),
+        size: 1000,
+    };
     assert!(unpack(&pack(&raw).expect("pack"), &other).is_err());
 }
 
@@ -66,11 +78,20 @@ fn scan_lists_files_links_and_empty_dirs() {
     let paths: Vec<&str> = m.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["copy.pak", "data/big.pak", "game"]);
     assert!(m.files[2].executable && !m.files[0].executable);
-    assert_eq!(m.links, [Link { path: "link".into(), target: "data/big.pak".into() }]);
+    assert_eq!(
+        m.links,
+        [Link {
+            path: "link".into(),
+            target: "data/big.pak".into()
+        }]
+    );
     assert_eq!(m.dirs, ["data/empty"]);
     // The two identical files share their chunks.
     assert_eq!(m.unique_chunks().len(), m.files[0].chunks.len() + 1);
-    assert_eq!(seen.lock().expect("lock").len(), m.files.iter().map(|f| f.chunks.len()).sum::<usize>());
+    assert_eq!(
+        seen.lock().expect("lock").len(),
+        m.files.iter().map(|f| f.chunks.len()).sum::<usize>()
+    );
 
     let bytes = m.to_bytes();
     assert_eq!(Manifest::from_bytes(&bytes, &m.id()).expect("parse"), m);
@@ -85,8 +106,16 @@ fn unsafe_manifests_are_refused() {
     let m = Manifest {
         game: "g".into(),
         version: "1".into(),
-        files: vec![FileEntry { path: "lib/x".into(), size: 0, executable: false, chunks: vec![] }],
-        links: vec![Link { path: "lib".into(), target: "/etc".into() }],
+        files: vec![FileEntry {
+            path: "lib/x".into(),
+            size: 0,
+            executable: false,
+            chunks: vec![],
+        }],
+        links: vec![Link {
+            path: "lib".into(),
+            target: "/etc".into(),
+        }],
         dirs: vec![],
     };
     assert!(m.validate().is_err());

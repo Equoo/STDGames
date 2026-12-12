@@ -47,7 +47,9 @@ fn answer(shares: &Shares, method: &Method, url: &str) -> ResponseBox {
             match shares.get(&manifest).and_then(|s| s.read(&chunk)) {
                 Some(raw) => {
                     let mut resp = Response::from_data(raw).boxed();
-                    if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], &b"application/octet-stream"[..]) {
+                    if let Ok(h) =
+                        Header::from_bytes(&b"Content-Type"[..], &b"application/octet-stream"[..])
+                    {
                         resp.add_header(h);
                     }
                     resp
