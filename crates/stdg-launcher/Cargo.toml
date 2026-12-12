@@ -22,13 +22,13 @@ stdg-saves = { workspace = true }
 stdg-settings = { workspace = true }
 stdg-steamcloud = { workspace = true }
 stdg-download = { workspace = true }
+stdg-net = { workspace = true }
 anyhow = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 ureq = { workspace = true }
-rustls = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

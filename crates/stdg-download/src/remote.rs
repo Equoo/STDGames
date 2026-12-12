@@ -1,12 +1,10 @@
 //! The game server's HTTP API.
 
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::Deserialize;
 use stdg_depot::{ChunkRef, Id, Manifest};
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::Error;
 
@@ -44,11 +42,15 @@ pub trait Source: Sync {
     fn want(&self, _manifest: &Id) {}
 }
 
+/// Timeout of one request to the game server (a chunk at most).
+pub const TIMEOUT: Duration = Duration::from_secs(120);
+
 /// The game server.
 #[derive(Clone)]
 pub struct Remote {
     server: String,
     token: String,
+    agent: Agent,
 }
 
 impl std::fmt::Debug for Remote {
@@ -59,36 +61,20 @@ impl std::fmt::Debug for Remote {
     }
 }
 
-fn agent() -> &'static Agent {
-    static AGENT: OnceLock<Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        #[expect(
-            deprecated,
-            reason = "ring lacks post-quantum key exchange; enough here"
-        )]
-        let provider = rustls::crypto::ring::default_provider();
-        let _ = provider.install_default();
-        Agent::config_builder()
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::Rustls)
-                    .root_certs(RootCerts::WebPki)
-                    .build(),
-            )
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(120)))
-            .http_status_as_error(false)
-            .build()
-            .into()
-    })
-}
-
 impl Remote {
-    /// The server at `server` (e.g. `https://games.example.org`), with `token`.
+    /// The server at `server` (e.g. `https://games.example.org`), with
+    /// `token`, trusting Mozilla's roots only.
     pub fn new(server: &str, token: &str) -> Self {
+        Self::with_agent(server, token, stdg_net::http_agent(TIMEOUT, &[]))
+    }
+
+    /// [`Remote::new`] through `agent`, e.g. one trusting a LAN CA
+    /// ([`stdg_net::http_agent`]).
+    pub fn with_agent(server: &str, token: &str, agent: Agent) -> Self {
         Self {
             server: server.trim_end_matches('/').to_string(),
             token: token.trim().to_string(),
+            agent,
         }
     }
 
@@ -110,7 +96,8 @@ impl Remote {
     }
 
     fn try_get(&self, url: &str, what: &str) -> Result<Vec<u8>, Error> {
-        let mut resp = agent()
+        let mut resp = self
+            .agent
             .get(url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .call()

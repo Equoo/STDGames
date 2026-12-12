@@ -264,6 +264,9 @@ pub enum MetadataError {
         #[source]
         source: Box<ureq::Error>,
     },
+    /// `$STDG_SERVER_CA` cannot be used.
+    #[error(transparent)]
+    Ca(#[from] super::CaError),
     /// The answer is not metadata.
     #[error("GET {url}: bad answer")]
     Parse {
@@ -437,7 +440,7 @@ fn fetch_bytes(
         url: url.to_owned(),
         source: Box::new(source),
     };
-    let mut response = agent()
+    let mut response = agent()?
         .get(&url)
         .call()
         .map_err(|e| request_error(&url, e))?;

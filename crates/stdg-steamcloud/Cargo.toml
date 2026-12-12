@@ -15,10 +15,10 @@ serde_json.workspace = true
 sha1 = "0.11.0"
 stdg-core = { workspace = true }
 stdg-saves = { workspace = true }
+stdg-net = { workspace = true }
 thiserror.workspace = true
 tracing.workspace = true
 ureq.workspace = true
-webpki-roots = "1.0.12"
 
 [dev-dependencies]
 tempfile = { workspace = true }

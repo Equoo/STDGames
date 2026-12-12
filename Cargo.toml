@@ -17,6 +17,7 @@ members = [
 	"crates/stdg-settings",
 	"crates/stdg-steamcloud",
 	"crates/stdg-depot",
+	"crates/stdg-net",
 	"crates/stdg-download",
 	"crates/stdg-launcher",
 	"crates/stdg-cli",
@@ -46,6 +47,7 @@ stdg-saves = { path = "crates/stdg-saves" }
 stdg-settings = { path = "crates/stdg-settings" }
 stdg-steamcloud = { path = "crates/stdg-steamcloud" }
 stdg-depot = { path = "crates/stdg-depot" }
+stdg-net = { path = "crates/stdg-net" }
 stdg-download = { path = "crates/stdg-download" }
 stdg-launcher = { path = "crates/stdg-launcher" }
 
@@ -70,11 +72,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = [
 tempfile = "3"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
-# HTTP client; rustls with the ring provider, installed by each agent.
+# HTTP client; rustls with the ring provider, installed by each agent. Root
+# certs come from stdg-net (webpki-root-certs plus an optional extra CA).
 ureq = { version = "3.6.0", default-features = false, features = [
 	"rustls-no-provider",
-	"rustls-webpki-roots",
 ] }
+webpki-root-certs = "1.0.7"
 rustls = { version = "0.23", default-features = false, features = [
 	"ring",
 	"std",

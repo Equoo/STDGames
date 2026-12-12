@@ -7,11 +7,11 @@ publish.workspace = true
 
 [dependencies]
 getrandom = "0.4"
-rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 socket2 = { version = "0.6.5", features = ["all"] }
 stdg-depot.workspace = true
+stdg-net.workspace = true
 thiserror.workspace = true
 tiny_http.workspace = true
 tracing.workspace = true

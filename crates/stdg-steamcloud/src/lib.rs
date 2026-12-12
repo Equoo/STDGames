@@ -90,15 +90,6 @@ pub(crate) fn unbase64(s: &str) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// TLS crypto: *ring*, which builds without a C toolchain like aws-lc's.
-#[expect(
-    deprecated,
-    reason = "ring lacks post-quantum key exchange, not needed here"
-)]
-pub(crate) fn tls_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
-}
-
 pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut out = [0u8; N];
     getrandom::fill(&mut out).map_err(|e| Error::Protocol(format!("no randomness: {e}")))?;

@@ -7,7 +7,7 @@ mod remote;
 pub use install::{
     InUse, Installed, Outcome, Progress, install, install_cancellable, installed, uninstall,
 };
-pub use remote::{GameIndex, Release, Remote, Source};
+pub use remote::{GameIndex, Release, Remote, Source, TIMEOUT};
 
 use std::path::PathBuf;
 

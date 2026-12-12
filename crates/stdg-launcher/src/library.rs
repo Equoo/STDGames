@@ -332,7 +332,7 @@ mod tests {
         write(dir.path(), "b.toml", "[metadata]\nigdb_id = 7\n");
         write(dir.path(), "c.toml", "app_id = \"1\"\n");
         let server = MetadataServer {
-            url: ServerUrl::try_from("http://srv").unwrap(),
+            url: ServerUrl::try_from("https://srv").unwrap(),
             lang: Lang::default(),
             cache: Some(MetadataCache::new(cache)),
         };
@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(
             scan.games[2].metadata.images.cover,
             Some(crate::metadata::ImageSource::Url(
-                "http://srv/cdn/c.jpg".to_owned()
+                "https://srv/cdn/c.jpg".to_owned()
             ))
         );
         // Not cached yet: no Steam assets either while a server is configured.

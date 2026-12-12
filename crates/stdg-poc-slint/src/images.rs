@@ -10,7 +10,7 @@ use ureq::Agent;
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub fn download(url: &str, path: &Path) -> anyhow::Result<()> {
-    let mut response = agent().get(url).call().context("request")?;
+    let mut response = agent()?.get(url).call().context("request")?;
     let status = response.status().as_u16();
     anyhow::ensure!(status == 200, "HTTP {status}");
     let bytes = response
@@ -27,7 +27,12 @@ pub fn download(url: &str, path: &Path) -> anyhow::Result<()> {
     std::fs::rename(&partial, path).with_context(|| format!("renaming to {}", path.display()))
 }
 
-fn agent() -> &'static Agent {
+/// The server's TLS setup (`$STDG_SERVER_CA` too), with a longer timeout.
+fn agent() -> anyhow::Result<&'static Agent> {
     static AGENT: OnceLock<Agent> = OnceLock::new();
-    AGENT.get_or_init(|| server::http_agent(Duration::from_secs(60)))
+    if let Some(agent) = AGENT.get() {
+        return Ok(agent);
+    }
+    let agent = server::http_agent(Duration::from_secs(60))?;
+    Ok(AGENT.get_or_init(|| agent))
 }

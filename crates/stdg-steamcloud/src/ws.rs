@@ -5,7 +5,7 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 
 use crate::Error;
 
@@ -20,8 +20,8 @@ impl WebSocket {
         let tcp = TcpStream::connect((host, port))?;
         tcp.set_read_timeout(Some(Duration::from_secs(60)))?;
         tcp.set_write_timeout(Some(Duration::from_secs(60)))?;
-        let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = ClientConfig::builder_with_provider(Arc::new(crate::tls_provider()))
+        let roots = stdg_net::root_store(&[]);
+        let config = ClientConfig::builder_with_provider(Arc::new(stdg_net::crypto_provider()))
             .with_safe_default_protocol_versions()
             .map_err(|e| Error::Protocol(e.to_string()))?
             .with_root_certificates(roots)

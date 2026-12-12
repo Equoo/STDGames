@@ -1,0 +1,20 @@
+[package]
+name = "stdg-net"
+description = "HTTP for the launcher: server URLs, the HTTPS policy, extra CAs and the shared agent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustls.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+webpki-root-certs.workspace = true
+
+[dev-dependencies]
+rcgen = { version = "0.14.10", default-features = false, features = ["pem", "ring"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

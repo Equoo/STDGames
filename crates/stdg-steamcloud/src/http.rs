@@ -4,7 +4,6 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use ureq::Agent;
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::Error;
 
@@ -12,21 +11,7 @@ const API: &str = "https://api.steampowered.com";
 
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        // ureq is built without a crypto provider of its own.
-        let _ = crate::tls_provider().install_default();
-        Agent::config_builder()
-            .tls_config(
-                TlsConfig::builder()
-                    .provider(TlsProvider::Rustls)
-                    .root_certs(RootCerts::WebPki)
-                    .build(),
-            )
-            .timeout_global(Some(Duration::from_secs(120)))
-            .http_status_as_error(false)
-            .build()
-            .into()
-    })
+    AGENT.get_or_init(|| stdg_net::http_agent(Duration::from_secs(120), &[]))
 }
 
 fn http_error(url: &str, e: impl std::fmt::Display) -> Error {
