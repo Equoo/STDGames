@@ -4,6 +4,11 @@ Game configs live in `games/` (examples in `examples/games/`). Each one is
 layered on top of `defaults/global.toml` and `defaults/runners/<runner>.toml`,
 then the chosen mode applies last.
 
+These files are looked up in the working dir first, then in the configs
+copied from the [STDGames server](server.md#configs) when one is
+configured, then in `$STDG_CONFIG_DIR`. A local file overrides the
+server's.
+
 Strings can use variables:
 
 ```toml

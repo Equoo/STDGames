@@ -12,6 +12,14 @@ server = "https://games.example.org"
 install = { game = "repo" }
 ```
 
+With an [STDGames server](server.md), its `defaults/global.toml` sets
+`server` for every launcher. Behind its Caddy, gamefetch is at
+`https://<host>/fetch`.
+
+`server` must be `https://` (`http://` only to this machine, or with
+`STDG_ALLOW_HTTP=1`). A game server with its own CA needs it trusted:
+`ca_file = "/path/root.crt"` (PEM), else `$STDG_SERVER_CA` is used.
+
 ```sh
 stdgames download token        # paste your token, once
 stdgames install --game repo

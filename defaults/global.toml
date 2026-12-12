@@ -1,3 +1,8 @@
+# Example for development. With an STDGames server, the real global.toml
+# lives on the server (copied into the launcher's config cache, see
+# docs/server.md); this file only applies when run from this dir, where it
+# overrides the server's.
+#
 # Global defaults: the lowest-precedence tier of the per-slot layer merge
 # (see docs on stdg_plan::cascade::GlobalDefaults). Applied to every mode of
 # every game, before runner- and game-specific layers override individual
@@ -43,7 +48,8 @@ env = { DRI_PRIME = "1" }
 # (gamefetch: https://github.com/Equoo/gamefetch); `stdgames download token`
 # keeps its token.
 # [download]
-# server = "https://games.example.org"
+# server = "https://games.example.org"   # https:// only, see docs/server.md
+# ca_file = "/path/root.crt"   # its CA if not a public one (default $STDG_SERVER_CA)
 # token_file = "${storage.data}/download/token"
 # dir = "${storage.scratch}/games"
 # remote = "remote"   # games with `install = { ..., remote = true }` can also be

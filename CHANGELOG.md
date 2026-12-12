@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Configs from the STDGames server (`docs/server.md`): `games/`, `clients/`,
+  `defaults/` and `emulators/` are copied into
+  `<data home>/stdgames/server-cache/config/` at startup (CLI and UI),
+  downloading only changed files, checked by SHA-256, and deleting removed
+  ones. A server that is down keeps the cached copy. Configs are looked up
+  in the working dir, then that cache, then `$STDG_CONFIG_DIR`.
+  `stdgames server sync` copies them by hand; `STDG_NO_SYNC=1` skips it.
+- HTTPS only: the server address and `[download] server` must be
+  `https://` (`http://` to this machine, or anywhere with
+  `STDG_ALLOW_HTTP=1`). `STDG_SERVER_CA` (and `[download] ca_file`) adds a
+  PEM CA to Mozilla's roots, for a LAN server with its own CA.
+  `tools/bundle.sh` builds in `STDG_SERVER_URL` and bundles
+  `STDG_SERVER_CA_FILE`.
+- `stdg-net`: the one HTTP agent factory (TLS roots, timeouts) used for the
+  server, the game server, Steam and the UI's images.
 - Game metadata from the STDGames server (`docs/server.md`). The address is
   `$STDG_SERVER`, else `STDG_SERVER_URL` at build time, else none (local
   only); `STDG_SERVER=` forces local only. `stdgames server [--ping]` shows
@@ -152,6 +167,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, its output unchanged; launching stays in `stdgames run`.
 
 ### Changed
+
+- Emulator manifests are looked up in every config root (`emulators/` in
+  the working dir, the server's cache, `$STDG_CONFIG_DIR`), like other
+  configs.
+- Root certificates come from `webpki-root-certs` instead of `webpki-roots`
+  (same Mozilla list), so extra CAs can be added to them.
 
 - Steam's public store assets fill in missing images only when no server is
   configured. HTTP clients share one `ureq`/`rustls` setup

@@ -10,6 +10,8 @@ apart from the game files.
 - **Downloads** from your own [gamefetch](https://github.com/Equoo/gamefetch)
   server, shared between machines on the LAN.
 - **Play from the server** over sshfs, nothing installed.
+- **Configs and metadata from the STDGames server**, over HTTPS, cached for
+  offline use; local files still win.
 
 ## Quick start
 
@@ -36,7 +38,7 @@ with the UI, Conty and sshfs inside.
 - [Saves and Steam Cloud](docs/saves.md)
 - [Clients](docs/clients.md): Steam, Epic, emulators
 - [Downloads](docs/downloads.md): installs, LAN sharing, playing over sshfs
-- [Server](docs/server.md): the server address, game metadata and its cache
+- [Server](docs/server.md): the server address, configs, metadata, HTTPS
 
 ## Contributing
 
