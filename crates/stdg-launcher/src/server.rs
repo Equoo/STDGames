@@ -1,5 +1,6 @@
-//! The `STDGames` server: its address, the HTTP agent used to reach it, and
-//! the game metadata it serves ([`fetch_metadata`], cached on disk).
+//! The `STDGames` server: its address, the HTTP agent used to reach it, the
+//! configs it serves ([`sync_configs`], copied into a local cache) and its
+//! game metadata ([`fetch_metadata`], cached on disk).
 //!
 //! The address comes from `$STDG_SERVER`, else from `STDG_SERVER_URL` at
 //! build time; with neither, the launcher is local only. `STDG_SERVER=`
@@ -19,8 +20,13 @@
 
 use std::{fmt, sync::OnceLock, time::Duration};
 
+mod config_sync;
 mod remote_metadata;
 
+pub use config_sync::{
+    CONFIG_ROOTS, ConfigCache, IndexPath, IndexPathError, SyncError, SyncReport, sync_configs,
+    sync_configs_into,
+};
 pub use remote_metadata::{
     Lang, MetadataCache, MetadataClient, MetadataError, MetadataKey, MetadataServer,
     RemoteMetadata, RemoteMovie, UNKNOWN_TTL, fetch_metadata,
@@ -34,6 +40,10 @@ pub const SERVER_ENV: &str = "STDG_SERVER";
 
 /// Build-time default: `STDG_SERVER_URL=https://… cargo build --release`.
 pub const BUILD_DEFAULT: Option<&str> = option_env!("STDG_SERVER_URL");
+
+/// `STDG_NO_SYNC=1` skips the config sync a command makes at startup (the
+/// launcher UI sets it for the `stdgames` it runs, having synced already).
+pub const NO_SYNC_ENV: &str = "STDG_NO_SYNC";
 
 /// Timeout of a whole request to the server.
 pub const TIMEOUT: Duration = Duration::from_secs(10);

@@ -30,6 +30,7 @@ toml = { workspace = true }
 tracing = { workspace = true }
 ureq = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
 stdg-depot = { workspace = true }
