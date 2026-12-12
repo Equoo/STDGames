@@ -114,7 +114,9 @@ pub fn spawn(args: &[String], on_event: impl Fn(Event) + Send + Sync + 'static) 
         .stderr(Stdio::piped())
         // No colors from `tracing` (it colors even into a pipe).
         .env("NO_COLOR", "1")
-        .env("RUST_LOG_STYLE", "never");
+        .env("RUST_LOG_STYLE", "never")
+        // The UI synced the server's configs at startup.
+        .env(stdg_launcher::server::NO_SYNC_ENV, "1");
     let mut child: Child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {

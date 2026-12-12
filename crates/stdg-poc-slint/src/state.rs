@@ -468,11 +468,43 @@ pub fn install(ui: &AppWindow) -> Rc<RefCell<State>> {
         });
     }
     if state.borrow().server.is_some() {
-        refresh_metadata(&state, ui);
+        sync_configs(&state, ui);
     } else {
         download_missing_art(&state, ui);
     }
     state
+}
+
+/// Copies the server's configs into the cache on a worker thread (the
+/// library shows the cached copies meanwhile), then reads the library again
+/// and refreshes the metadata ([`refresh_metadata`]). `STDG_POC_NO_DOWNLOAD=1`
+/// skips it.
+fn sync_configs(state: &Rc<RefCell<State>>, ui: &AppWindow) {
+    if std::env::var_os("STDG_POC_NO_DOWNLOAD").is_some() {
+        return;
+    }
+    let Some(url) = state.borrow().server.as_ref().map(|s| s.url.clone()) else {
+        return;
+    };
+    share(state, ui);
+    std::thread::spawn(move || {
+        match server::sync_configs(&url) {
+            Ok(report) => eprintln!("configs from {url}: {report}"),
+            Err(error) => eprintln!(
+                "configs from {url}: {:#}; using the cached configs",
+                anyhow::Error::from(error)
+            ),
+        }
+        let _ = slint::invoke_from_event_loop(|| {
+            let Some((state, weak)) = STATE.with(|s| s.borrow().clone()) else {
+                return;
+            };
+            let Some(ui) = weak.upgrade() else { return };
+            state.borrow_mut().rescan();
+            state.borrow().apply(&ui);
+            refresh_metadata(&state, &ui);
+        });
+    });
 }
 
 /// Asks the server for every game's metadata on a worker thread (the
