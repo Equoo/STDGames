@@ -57,6 +57,9 @@ pub const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 pub struct Downloads {
     /// The game server's URL, if set.
     pub server: Option<String>,
+    /// CAs trusted for the game server on top of Mozilla's roots: `ca_file`,
+    /// else `$STDG_SERVER_CA`.
+    pub ca_file: Option<PathBuf>,
     /// The file keeping the download token.
     pub token_file: PathBuf,
     /// Installs go to `<dir>/<server id>/`.
@@ -206,6 +209,12 @@ impl Downloads {
                 .as_deref()
                 .map(|s| expand("server", s))
                 .transpose()?,
+            ca_file: d
+                .ca_file
+                .as_deref()
+                .map(|f| expand("ca_file", f).map(PathBuf::from))
+                .transpose()?
+                .or_else(stdg_net::server_ca_path),
             token_file: PathBuf::from(expand("token_file", &d.token_file)?),
             dir: PathBuf::from(expand("dir", &d.dir)?),
             lan: d.lan.enabled.then(|| LanConfig {
@@ -215,19 +224,27 @@ impl Downloads {
         })
     }
 
-    /// The game server, with the kept token.
+    /// The game server, with the kept token. Its URL must be `https://`
+    /// ([`stdg_net::HttpPolicy::from_env`]); `ca_file` is trusted too.
     pub fn remote(&self) -> anyhow::Result<Remote> {
         let server = self
             .server
             .as_deref()
             .context("no game server: set `server` in [download] of defaults/global.toml")?;
+        let server = stdg_net::ServerUrl::parse(server, stdg_net::HttpPolicy::from_env())
+            .context("defaults/global.toml [download] server")?;
+        let ca = match &self.ca_file {
+            Some(path) => stdg_net::load_ca(path, "[download] ca_file (default $STDG_SERVER_CA)")?,
+            None => Vec::new(),
+        };
         let token = std::fs::read_to_string(&self.token_file).with_context(|| {
             format!(
                 "no download token in {}; run `stdgames download token`",
                 self.token_file.display()
             )
         })?;
-        Ok(Remote::new(server, &token))
+        let agent = stdg_net::http_agent(stdg_download::TIMEOUT, &ca);
+        Ok(Remote::with_agent(server.as_str(), &token, agent))
     }
 
     /// Keeps `token` (trimmed) in the token file, readable by this user only.
@@ -582,6 +599,7 @@ mod tests {
     fn downloads(dir: &Path) -> Downloads {
         Downloads {
             server: None,
+            ca_file: None,
             token_file: dir.join("private/token"),
             dir: dir.join("games"),
             lan: None,
@@ -705,6 +723,21 @@ mod tests {
             ..d.clone()
         };
         assert!(with_server.remote().is_ok());
+        let plain = Downloads {
+            server: Some("http://games.example.org".to_string()),
+            ..d.clone()
+        };
+        let err = format!("{:#}", plain.remote().expect_err("plain http"));
+        assert!(err.contains("STDG_ALLOW_HTTP=1"), "{err}");
+        let bad_ca = Downloads {
+            ca_file: Some(tmp.path().join("absent.crt")),
+            ..with_server.clone()
+        };
+        let err = format!("{:#}", bad_ca.remote().expect_err("missing CA"));
+        assert!(
+            err.contains("ca_file") && err.contains("absent.crt"),
+            "{err}"
+        );
         std::fs::remove_file(&with_server.token_file).expect("rm");
         let err = with_server.remote().expect_err("no token");
         assert!(err.to_string().starts_with("no download token in"), "{err}");

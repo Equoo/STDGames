@@ -37,8 +37,12 @@ pub struct GlobalDefaults {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DownloadConfig {
-    /// The game server's URL.
+    /// The game server's URL: `https://`, or `http://` for this machine
+    /// (anywhere with `STDG_ALLOW_HTTP=1`).
     pub server: Option<String>,
+    /// PEM file of CAs trusted for `server` on top of Mozilla's roots (a LAN
+    /// server with its own CA). Default: `$STDG_SERVER_CA`.
+    pub ca_file: Option<String>,
     /// File holding the download token.
     #[serde(default = "default_token_file")]
     pub token_file: String,
@@ -99,6 +103,7 @@ impl Default for DownloadConfig {
     fn default() -> Self {
         Self {
             server: None,
+            ca_file: None,
             token_file: default_token_file(),
             dir: default_install_dir(),
             lan: LanSettings::default(),
