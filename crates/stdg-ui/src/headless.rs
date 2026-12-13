@@ -2486,3 +2486,65 @@ pub fn run_select(dir: &Path) -> anyhow::Result<()> {
     save(dir, "select-log-selected", &ui)?;
     Ok(())
 }
+
+/// The download indicator and the close button's setting: a launch's NVIDIA
+/// driver download (known progress, then the install step) on Home and on
+/// the game page, an install from another page, and Settings with a tray.
+pub fn run_download(dir: &Path) -> anyhow::Result<()> {
+    let dir = std::path::absolute(dir)?;
+    install_platform(&dir)?;
+    let (ui, _state) = crate::build_ui()?;
+    ui.show()?;
+    resize(&ui, 1440, 900);
+    pointer(&ui, 5000.0, 5000.0);
+    let rt = ui.global::<Rt>();
+    let store = ui.global::<Store>();
+    let shot = |name: &str| save(&dir, name, &ui);
+
+    let first = store.get_sidebar_games().row_data(0).map(|g| g.id);
+    rt.set_run_game(first.clone().unwrap_or_default());
+    rt.set_run_state("running".into());
+    rt.set_run_activity("Downloading the NVIDIA driver 580.95.05".into());
+    rt.set_run_progress(0.42);
+    page(&ui, 0, false);
+    advance(400);
+    shot("download-home")?;
+
+    rt.set_run_activity("Installing the NVIDIA driver".into());
+    rt.set_run_progress(-1.0);
+    advance(700);
+    shot("download-home-installing")?;
+
+    if let Some(id) = first {
+        store.invoke_open_game(id);
+        advance(400);
+        rt.set_run_activity("Downloading the NVIDIA driver 580.95.05".into());
+        rt.set_run_progress(0.73);
+        advance(300);
+        shot("download-game-page")?;
+    }
+
+    rt.set_run_activity("".into());
+    rt.set_run_state("idle".into());
+    rt.set_task_state("running".into());
+    rt.set_task_kind("install".into());
+    rt.set_task_game("balatro".into());
+    rt.set_task_label("Installing…".into());
+    rt.set_task_progress(0.18);
+    page(&ui, 1, false);
+    advance(400);
+    shot("download-install-library")?;
+
+    rt.set_task_state("".into());
+    store.set_tray_available(true);
+    page(&ui, 2, false);
+    advance(400);
+    shot("settings-close-to-tray")?;
+    store.set_close_to_tray(false);
+    advance(300);
+    shot("settings-close-quits")?;
+    store.set_tray_available(false);
+    advance(300);
+    shot("settings-no-tray")?;
+    Ok(())
+}

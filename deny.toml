@@ -27,6 +27,7 @@ allow = [
     "Zlib",
     "NCSA",                 # BSD-like; libfuzzer-sys, via image's AV1 encoder
     "CDLA-Permissive-2.0",  # data licence of webpki-roots (the root certs)
+    "Unlicense",            # public domain; ksni (the tray icon)
 ]
 
 # Slint is offered under GPL-3.0-only OR its own royalty-free/commercial

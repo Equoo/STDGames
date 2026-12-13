@@ -311,14 +311,15 @@ impl State {
     }
 
     fn save_prefs(&self, ui: &AppWindow) {
-        prefs::save(&prefs::Prefs {
-            theme: if ui.global::<Theme>().get_light() {
-                "light".into()
-            } else {
-                "dark".into()
-            },
-            favorites: self.favorites.clone(),
-        });
+        // The rest (the close button) is kept as it is.
+        let mut prefs = prefs::load();
+        prefs.theme = if ui.global::<Theme>().get_light() {
+            "light".into()
+        } else {
+            "dark".into()
+        };
+        prefs.favorites.clone_from(&self.favorites);
+        prefs::save(&prefs);
     }
 
     fn open(&mut self, ui: &AppWindow, id: &str) {

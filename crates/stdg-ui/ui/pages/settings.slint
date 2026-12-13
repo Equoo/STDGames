@@ -320,6 +320,54 @@ component AppearancePanel inherits Panel {
                 }
             }
         }
+
+        Text {
+            text: "Close button";
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+
+        // Keep running in the tray, or quit.
+        tray-row := HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            property <bool> on: Store.tray-available && Store.close-to-tray;
+            Rectangle {
+                width: 40px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 11px;
+                background: tray-row.on ? Theme.pink : Theme.ink.with-alpha(0.16);
+                opacity: Store.tray-available ? 1 : 0.5;
+                animate background { duration: 150ms; }
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    y: 3px;
+                    x: tray-row.on ? parent.width - self.width - 3px : 3px;
+                    border-radius: 8px;
+                    background: #FFFFFF;
+                    animate x { duration: 150ms; easing: ease-out; }
+                }
+                TouchArea {
+                    enabled: Store.tray-available;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Store.set-close-to-tray(!Store.close-to-tray);
+                    }
+                }
+            }
+            Text {
+                text: !Store.tray-available ? "No system tray found: closing the window quits"
+                    : Store.close-to-tray ? "Keeps STDGames running in the tray (Quit from its menu)"
+                    : "Quits STDGames (and stops a running game)";
+                font-size: 13px;
+                color: Theme.text-mid;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
     }
 }
 

@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- UI: a download indicator. What a launch downloads before the game (Conty
+  fetching and installing the host's NVIDIA driver, or any `curl -#` bar) shows
+  in the game page's notice, and on every page in a toast at the bottom right
+  with its progress; installs and updates show there too. A click opens the
+  log, where the progress bar takes one line instead of hundreds.
+- UI: a tray icon (StatusNotifierItem, via `ksni`). Its tooltip and menu say
+  what runs and downloads; its menu shows the window, stops the game, or quits
+  (stopping the game first). Closing the window keeps the launcher in the tray
+  (Settings → Appearance → Close button, kept in `gui.toml`); without a tray,
+  closing quits as before, now stopping a running game.
 - Game page: trailers and screenshots in a viewer (stage, thumbnail strip,
   full-window view with arrow keys and Esc) and the full description, ported
   from the `slint` branch: Steam's HTML as headings, paragraphs, lists,

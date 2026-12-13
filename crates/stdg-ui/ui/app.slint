@@ -1,7 +1,7 @@
 // POC: the STDGames launcher in Slint, after the art direction's v2 mockups, dark and light.
 
 import { Theme, Store, GameItem, GameDetail, Chip, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
-import { LogOverlay, LoginDialog, TokenDialog, UninstallDialog } from "runtime.slint";
+import { LogOverlay, LoginDialog, TokenDialog, UninstallDialog, DownloadToast } from "runtime.slint";
 import { NavTab, NavMetrics } from "widgets.slint";
 import { Backdrop, BackdropMetrics } from "backdrop.slint";
 import { LogoMark } from "logo.slint";
@@ -284,6 +284,14 @@ export component AppWindow inherits Window {
     if Store.viewer-open && Nav.page == 3 && Store.media.length > 0: MediaLightbox {
         width: root.width;
         height: root.height;
+    }
+
+    // What downloads (a launch's NVIDIA driver, an install), on every page.
+    toast := DownloadToast {
+        x: root.width - self.width - 24px;
+        y: root.height - self.height - 24px;
+        page-is-game: Nav.page == 3;
+        visible: self.shown || self.opacity > 0;
     }
 
     // Runtime dialogs, over everything.

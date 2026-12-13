@@ -6,7 +6,9 @@
 //! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead;
 //! `--media-snapshots DIR` checks the game page's media against the server in
 //! `$STDG_SERVER` (downloads, ffmpeg playback, clicks and keys);
-//! `--select-snapshots DIR` drags a selection over the log viewer.
+//! `--select-snapshots DIR` drags a selection over the log viewer;
+//! `--download-snapshots DIR` shows the download indicator and the close
+//! button's setting.
 //!
 //! Env: `STDG_POC_AUTOSCROLL=1` scrolls and toggles the sidebar on its own,
 //! `STDG_POC_AUTOPAGE=1` goes Library → game page → Home and switches theme,
@@ -44,11 +46,13 @@ mod gallery;
 mod headless;
 mod html;
 mod images;
+mod launch_progress;
 mod player;
 mod prefs;
 mod reveal;
 mod runtime;
 mod state;
+mod tray;
 
 use std::{
     cell::{Cell, RefCell},
@@ -159,6 +163,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     }
     if let Some(dir) = args
         .iter()
+        .position(|a| a == "--download-snapshots")
+        .and_then(|i| args.get(i + 1))
+    {
+        return headless::run_download(Path::new(dir));
+    }
+    if let Some(dir) = args
+        .iter()
         .position(|a| a == "--logo-snapshots")
         .and_then(|i| args.get(i + 1))
     {
@@ -178,6 +189,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         splash.show()?;
     }
     let (ui, _state) = build_ui()?;
+    install_close(&ui);
     // Frame rate: SLINT_DEBUG_PERFORMANCE=refresh_lazy,console
     // (the rendering notifier never fires with the Skia wgpu surface).
     if std::env::var_os("STDG_POC_NO_CONTRAST").is_none() {
@@ -193,10 +205,63 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         Some(splash) => run_splash(splash, &ui),
         None => ui.show()?,
     }
-    // Runs until the last window closes.
-    slint::run_event_loop()?;
+    // Runs until Quit (the tray's, or the close button without a tray):
+    // with a tray, the window may be hidden and the launcher still runs.
+    slint::run_event_loop_until_quit()?;
     player::stop();
+    tray::remove();
     Ok(())
+}
+
+thread_local! {
+    /// The main window, for the tray's "Show" (on the UI thread).
+    static MAIN: RefCell<Option<slint::Weak<AppWindow>>> = const { RefCell::new(None) };
+}
+
+/// Shows the main window again (from the tray).
+pub(crate) fn show_window() {
+    MAIN.with(|main| {
+        let Some(ui) = main.borrow().as_ref().and_then(slint::Weak::upgrade) else {
+            return;
+        };
+        ui.window().set_minimized(false);
+        if let Err(error) = ui.show() {
+            eprintln!("could not show the window: {error}");
+        }
+    });
+}
+
+/// The tray icon, and the close button: hides the window in the tray when
+/// there is one (and Settings keep it so), else quits, stopping a running
+/// game first.
+fn install_close(ui: &AppWindow) {
+    MAIN.with(|main| *main.borrow_mut() = Some(ui.as_weak()));
+    let store = ui.global::<Store>();
+    store.set_tray_available(tray::install());
+    store.set_close_to_tray(prefs::load().close_to_tray);
+    store.on_set_close_to_tray({
+        let weak = ui.as_weak();
+        move |on| {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Store>().set_close_to_tray(on);
+            }
+            let mut prefs = prefs::load();
+            prefs.close_to_tray = on;
+            prefs::save(&prefs);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.window().on_close_requested(move || {
+        let to_tray = weak
+            .upgrade()
+            .is_some_and(|ui| ui.global::<Store>().get_close_to_tray());
+        // No video plays behind a hidden window.
+        player::stop();
+        if !(to_tray && tray::available()) {
+            actions::quit();
+        }
+        slint::CloseRequestResponse::HideWindow
+    });
 }
 
 /// Plays the launch animation, then opens `ui`: at the end, or on a click.

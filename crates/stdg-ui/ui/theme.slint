@@ -181,6 +181,11 @@ export global Store {
     // Theme cards: the choice is kept in gui.toml. The new theme spreads
     // from (x, y), in window coordinates: the point clicked.
     callback set-theme(bool, length, length);
+    // The close button hides the window in the tray instead of quitting
+    // (kept in gui.toml); only offered when there is a tray.
+    in property <bool> tray-available;
+    in property <bool> close-to-tray: true;
+    callback set-close-to-tray(bool);
     callback open-url(string);
 }
 
@@ -234,6 +239,10 @@ export global Rt {
     in property <string> run-game;
     // Last error line, or the exit summary.
     in property <string> run-message;
+    // What the launch downloads or sets up before the game (Conty fetching
+    // the NVIDIA driver): "" when nothing; its progress 0..1, -1 when unknown.
+    in property <string> run-activity;
+    in property <float> run-progress: -1;
 
     // One action on the open game at a time (cloud, install, saves):
     // "" none, "running", "ok", "error", "cancelled".

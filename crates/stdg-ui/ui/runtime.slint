@@ -57,12 +57,16 @@ export component RunNotice inherits Rectangle {
     property <string> task: root.task-here ? Rt.task-state : "";
     property <string> verb: Rt.task-kind == "update" ? "Updating" : Rt.task-kind == "uninstall" ? "Uninstalling" : "Installing";
     // One state for the dot and colors: a launch first, then the task.
-    property <string> state: root.run == "launching" || root.run == "running" || root.run == "stopping" ? root.run
+    // A download or setup step of the launch (Conty's NVIDIA driver).
+    property <bool> activity: root.here && Rt.run-activity != "" && (root.run == "launching" || root.run == "running");
+    property <string> state: root.activity ? "working"
+        : root.run == "launching" || root.run == "running" || root.run == "stopping" ? root.run
         : root.task == "running" ? "working"
         : root.task == "error" ? "error"
         : root.task == "cancelled" ? "idle"
         : root.run;
     property <string> label: !Rt.binary-found ? "stdgames not found: \{Rt.binary}"
+        : root.activity ? Rt.run-activity + (Rt.run-progress >= 0 ? " · \{round(Rt.run-progress * 100)} %" : "…")
         : root.run == "launching" ? "Launching…"
         : root.run == "running" ? "Running"
         : root.run == "stopping" ? "Stopping… (click STOP again to kill)"
@@ -585,6 +589,92 @@ export component UninstallDialog inherits Modal {
                     Rt.uninstall();
                 }
             }
+        }
+    }
+}
+
+// What downloads, from every page, bottom right: a launch's own downloads
+// (Conty fetching the NVIDIA driver) first, else an install or update.
+// A click opens its log.
+export component DownloadToast inherits Rectangle {
+    property <bool> launch: Rt.run-activity != "" && (Rt.run-state == "launching" || Rt.run-state == "running");
+    property <bool> install: Rt.task-state == "running" && (Rt.task-kind == "install" || Rt.task-kind == "update");
+    // Hidden on the game page of what it is about: the page shows it already.
+    in property <bool> page-is-game;
+    property <bool> on-its-page: root.page-is-game && Store.detail.item.id == (root.launch ? Rt.run-game : Rt.task-game);
+    out property <bool> shown: (root.launch || root.install) && !root.on-its-page;
+    property <float> progress: root.launch ? Rt.run-progress : Rt.task-progress;
+    property <string> label: root.launch ? Rt.run-activity : Rt.task-game + " · " + (Rt.task-label == "" ? "Downloading…" : Rt.task-label);
+    width: 420px;
+    height: inner.preferred-height;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 200ms; }
+    border-radius: 6px;
+    background: Theme.bg.with-alpha(0.92);
+    border-width: 1px;
+    border-color: #F2B544.with-alpha(0.35);
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #000000.with-alpha(0.35);
+    clip: true;
+
+    inner := VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 10px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            Icon {
+                source: @image-url("assets/icons/cloud-down.svg");
+                size: 16px;
+                y: (parent.height - self.height) / 2;
+                colorize: #F2B544;
+            }
+            Text {
+                text: root.label;
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.progress >= 0 ? "\{round(root.progress * 100)} %" : "";
+                font-size: 13px;
+                color: Theme.warn-text;
+                vertical-alignment: center;
+            }
+        }
+        // The bar: filled to the progress, or a block sliding while unknown.
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.ink.with-alpha(0.10);
+            clip: true;
+            if root.progress >= 0: Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.progress, 0, 1);
+                border-radius: 2px;
+                background: #F2B544;
+                animate width { duration: 200ms; }
+            }
+            if root.progress < 0 && root.shown: Rectangle {
+                property <float> t: mod(animation-tick() / 1400ms, 1);
+                width: parent.width * 0.3;
+                x: (parent.width + self.width) * self.t - self.width;
+                border-radius: 2px;
+                background: #F2B544;
+            }
+        }
+    }
+
+    TouchArea {
+        enabled: root.shown;
+        mouse-cursor: pointer;
+        clicked => {
+            Rt.show-log(root.launch ? "run" : "task");
         }
     }
 }

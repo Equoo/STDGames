@@ -35,6 +35,9 @@ ureq.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 # "Copy location": Slint has no clipboard API outside its text fields.
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+# The tray icon (StatusNotifierItem over D-Bus): no tokio, zbus on async-io
+# as accesskit already builds it.
+ksni = { version = "0.3.8", default-features = false, features = ["blocking", "async-io"] }
 
 [build-dependencies]
 slint-build = "1.19.1"

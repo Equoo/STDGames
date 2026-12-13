@@ -36,7 +36,9 @@ use zeroize::Zeroizing;
 use crate::{
     AppWindow, ClientRow, DownloadRow, LogLine, Profile, Rt, StorageRow, Store,
     backend::{self, Login, LoginFailure, Runtime},
+    launch_progress::{Activity, Seen},
     runtime::{self, Event, Job, Stream},
+    tray,
 };
 
 /// Kept lines per log.
@@ -159,6 +161,10 @@ struct Actions {
     run: Option<Job>,
     stopping: bool,
     run_log: Log,
+    /// What the launch downloads or sets up before the game (Conty's NVIDIA driver).
+    activity: Activity,
+    /// Quit asked while a game runs: the launcher ends with the game.
+    quitting: bool,
     login: Option<LoginRun>,
     /// The token being saved.
     token: Option<u64>,
@@ -244,6 +250,8 @@ pub fn install(ui: &AppWindow) {
             run: None,
             stopping: false,
             run_log: Log::default(),
+            activity: Activity::default(),
+            quitting: false,
             login: None,
             token: None,
             task: None,
@@ -483,6 +491,23 @@ pub fn install(ui: &AppWindow) {
 }
 
 /// The game page now shows `id`: its location, install state, profiles.
+/// Stops the running game (the tray's "Stop"): SIGTERM, SIGKILL when asked again.
+pub fn stop_game() {
+    with(Actions::stop);
+}
+
+/// Quits the launcher (the tray's "Quit"), stopping the game first if one runs.
+pub fn quit() {
+    let mut handled = false;
+    with(|a, ui| {
+        handled = true;
+        a.quit(ui);
+    });
+    if !handled {
+        let _ = slint::quit_event_loop();
+    }
+}
+
 pub fn game_opened(id: &str, install_id: &str, remote: bool, raw_location: &str) {
     with(|a, ui| {
         let same = a.game.id == id;
@@ -606,6 +631,7 @@ impl Reporter {
             if a.task.as_ref().is_some_and(|t| t.id == self.0) {
                 f(a, ui);
                 a.refresh_log(ui);
+                a.publish_tray(ui);
             }
         });
     }
@@ -679,6 +705,7 @@ impl Actions {
         self.run_log
             .push(&format!("$ stdgames {}", args.join(" ")), false);
         self.stopping = false;
+        self.activity = Activity::default();
         let rt = ui.global::<Rt>();
         rt.set_run_game(id.as_str().into());
         rt.set_run_state("launching".into());
@@ -686,7 +713,69 @@ impl Actions {
         store.set_running(true);
         store.set_running_id(id.into());
         self.run = runtime::spawn(&args, post(Kind::Run));
+        self.show_activity(ui);
         self.refresh_log(ui);
+    }
+
+    /// Shows the launch's download or setup step (the notice, the toast, the tray).
+    fn show_activity(&self, ui: &AppWindow) {
+        let rt = ui.global::<Rt>();
+        rt.set_run_activity(self.activity.label.as_str().into());
+        rt.set_run_progress(self.activity.progress.unwrap_or(-1.0));
+        self.publish_tray(ui);
+    }
+
+    /// Tells the tray what runs and what downloads.
+    fn publish_tray(&self, ui: &AppWindow) {
+        let rt = ui.global::<Rt>();
+        let task = self
+            .task
+            .as_ref()
+            .filter(|t| matches!(t.kind.as_str(), "install" | "update"))
+            .map(|_| {
+                let progress = rt.get_task_progress();
+                (
+                    format!(
+                        "{} {}",
+                        rt.get_task_label().trim_end_matches('…'),
+                        rt.get_task_game()
+                    ),
+                    (progress >= 0.0).then_some(progress),
+                )
+            });
+        tray::set_status(tray::Status {
+            game: self.run.as_ref().map(|_| rt.get_run_game().to_string()),
+            activity: self
+                .activity
+                .active()
+                .then(|| (self.activity.label.clone(), self.activity.progress)),
+            task,
+        });
+    }
+
+    /// Quit from the tray: now when no game runs, else once the game, asked
+    /// to stop, has ended (saving its files); killed if it hangs.
+    fn quit(&mut self, ui: &AppWindow) {
+        if self.run.is_none() {
+            let _ = slint::quit_event_loop();
+            return;
+        }
+        if self.quitting {
+            // Asked again: do not wait.
+            self.stop(ui);
+            return;
+        }
+        self.quitting = true;
+        if !self.stopping {
+            self.stop(ui);
+        }
+        slint::Timer::single_shot(std::time::Duration::from_secs(20), || {
+            with(|a, ui| {
+                if a.quitting && a.run.is_some() {
+                    a.stop(ui);
+                }
+            });
+        });
     }
 
     fn stop(&mut self, ui: &AppWindow) {
@@ -1035,6 +1124,7 @@ impl Actions {
         rt.set_task_kind(kind.into());
         rt.set_task_amounts(SharedString::default());
         self.refresh_log(ui);
+        self.publish_tray(ui);
         background(
             &self.runtime,
             move |runtime| work(runtime, Reporter(id), &cancel),
@@ -1096,6 +1186,7 @@ impl Actions {
         // Logout, Steam Cloud: the Steam state may have changed.
         self.refresh_steam();
         self.refresh_log(ui);
+        self.publish_tray(ui);
     }
 
     fn client(&mut self, ui: &AppWindow, start: bool, id: &str) {
@@ -1155,7 +1246,16 @@ impl Actions {
                 if stream == Stream::Out && text.starts_with("command:") && !self.stopping {
                     rt.set_run_state("running".into());
                 }
-                self.run_log.push(&text, is_error(stream, &text));
+                let before = self.activity.clone();
+                match self.activity.line(&text) {
+                    // `curl -#` redraws its bar: one line in the log, not hundreds.
+                    Seen::Progress => self.run_log.progress(&text),
+                    Seen::Step => self.run_log.push(&text, false),
+                    Seen::Other => self.run_log.push(&text, is_error(stream, &text)),
+                }
+                if self.activity != before {
+                    self.show_activity(ui);
+                }
             }
             (Kind::Run, Event::Prompt(text)) => self.run_log.push(&text, false),
             (Kind::Run, Event::Exit(code)) => {
@@ -1182,6 +1282,7 @@ impl Actions {
                 rt.set_run_state(state.into());
                 rt.set_run_message(message.into());
                 self.stopping = false;
+                self.run_ended(ui);
             }
             (Kind::Run, Event::Failed(error)) => {
                 self.run = None;
@@ -1189,6 +1290,7 @@ impl Actions {
                 self.run_log.push(&error, true);
                 rt.set_run_state("error".into());
                 rt.set_run_message(error.into());
+                self.run_ended(ui);
             }
 
             (Kind::Client, Event::Line(_, text) | Event::Prompt(text)) => {
@@ -1208,6 +1310,16 @@ impl Actions {
         }
         if kind == Kind::Run {
             self.refresh_log(ui);
+        }
+    }
+
+    /// After the launch's exit: nothing downloads anymore; a quit waiting
+    /// for it goes on.
+    fn run_ended(&mut self, ui: &AppWindow) {
+        self.activity = Activity::default();
+        self.show_activity(ui);
+        if self.quitting {
+            let _ = slint::quit_event_loop();
         }
     }
 
