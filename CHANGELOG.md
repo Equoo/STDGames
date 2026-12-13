@@ -233,6 +233,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A relaunch after a game ended no longer fails with "fusermount3: failed to
   access mountpoint /tmp/conty_.../mnt": the session's cgroup kill leaves
   Conty's image mount dead, and the Conty layer now unmounts dead ones first.
+  Its unionfs overlay (`~/.local/share/Conty/overlayfs_*/merged`, "mkdir:
+  can't create directory ... Socket not connected") is cleared the same way.
 - SIGTERM, SIGINT and SIGHUP are passed to the game instead of ending the
   launcher, so it still saves `[persist]` files and cleans up (logout,
   `kill`). A wrapper killed before writing its status file reports its own
