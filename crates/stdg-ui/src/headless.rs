@@ -416,10 +416,27 @@ fn wait_for(ui: &AppWindow, timeout_ms: u64, done: impl Fn(&AppWindow) -> bool) 
     false
 }
 
+/// The game the stubbed scenarios install and launch.
+const BALATRO: &str = r#"install = { game = "balatro" }
+app_id = "2379780"
+target = { kind = "native-linux" }
+root = "${storage.shared}/games/balatro"
+executable = "balatro"
+args = []
+
+[modes.default]
+enabled = true
+
+[metadata]
+name = "Balatro"
+short_description = "Poker hands meet roguelike deckbuilding."
+tags = ["Roguelike", "Deckbuilder"]
+"#;
+
 /// A scratch library run against the fake runtime ([`Fake`]) and, for
 /// launches, `tests/stub-stdgames.sh` (never the real API or CLI):
-/// symlinked examples, `games/balatro.toml` with
-/// `install = { game = "balatro" }`, data home in a temp dir.
+/// symlinked `examples/games`, `games/balatro.toml` ([`BALATRO`]), data home
+/// in a temp dir.
 fn stub_runtime(dir: &Path, name: &str) -> anyhow::Result<()> {
     let stub = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stub-stdgames.sh");
     let repo = std::env::current_dir()?;
@@ -427,17 +444,8 @@ fn stub_runtime(dir: &Path, name: &str) -> anyhow::Result<()> {
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(scratch.join("games"))?;
     std::fs::create_dir_all(scratch.join("examples"))?;
-    for name in ["library", "games"] {
-        std::os::unix::fs::symlink(
-            repo.join("examples").join(name),
-            scratch.join("examples").join(name),
-        )?;
-    }
-    let balatro = std::fs::read_to_string(repo.join("examples/library/balatro.toml"))?;
-    std::fs::write(
-        scratch.join("games/balatro.toml"),
-        format!("install = {{ game = \"balatro\" }}\n{balatro}"),
-    )?;
+    std::os::unix::fs::symlink(repo.join("examples/games"), scratch.join("examples/games"))?;
+    std::fs::write(scratch.join("games/balatro.toml"), BALATRO)?;
     std::env::set_current_dir(&scratch)?;
     set_env("STDG_BIN", &stub);
     set_env("STUB_STATE", &scratch.join("stub"));

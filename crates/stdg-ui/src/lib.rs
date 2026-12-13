@@ -2,7 +2,7 @@
 //!
 //! Built into the `stdgames` binary (`stdg-cli`): `stdgames` with no command,
 //! or `stdgames ui`, opens the window; `cargo run -p stdg-cli --profile gui`
-//! from the workspace root takes games from `examples/library`.
+//! from the workspace root takes games from `examples/games`.
 //! `stdgames ui --snapshots DIR` renders frames headlessly into PNGs instead;
 //! `--media-snapshots DIR` checks the game page's media against the server in
 //! `$STDG_SERVER` (downloads, ffmpeg playback, clicks and keys);
