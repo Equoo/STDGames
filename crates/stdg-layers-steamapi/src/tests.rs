@@ -30,6 +30,7 @@ fn test_ctx() -> LaunchCtx {
         program: None,
     };
     let plan = Plan {
+        packages: std::collections::BTreeSet::new(),
         game_id: config.game_id.clone(),
         mode_id: ModeId("test".to_string()),
         target: config.target.clone(),
@@ -92,7 +93,7 @@ fn layer(
         game_root: PathBuf::from("/games/test-game"),
         replace_lib: !libs.is_empty(),
         libs,
-        overlay_dir,
+        overlay_dirs: overlay_dir.into_iter().collect(),
         app_id: None,
     }
 }

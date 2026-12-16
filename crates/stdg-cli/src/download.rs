@@ -7,11 +7,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use clap::Subcommand;
+use stdg_core::Plan;
+use stdg_download::InUse;
 use stdg_download::lan::{Lan, Shares};
-use stdg_download::{InUse, Remote};
 use stdg_launcher::downloads::{
-    self, Downloads, InstallEvent, InstallOutcome, InstallProgress, InstallReport, LocalState,
+    self, Downloads, InstallEvent, InstallOutcome, InstallProgress, LocalState, Wanted,
 };
+use stdg_launcher::plan::Source;
 use stdg_launcher::storage::human;
 
 #[derive(Debug, Clone, Copy, Subcommand)]
@@ -22,6 +24,8 @@ pub(crate) enum DownloadCommand {
     Status,
     /// Share the installed games with the LAN until stopped.
     Serve,
+    /// Fetch the packages of `[download] preload` ahead of the first launch.
+    Preload,
 }
 
 /// Shows installs on stderr: a progress line, then what was fetched.
@@ -51,8 +55,7 @@ impl Printer {
             InstallEvent::LanUnavailable(e) => tracing::warn!("LAN sharing off: {e}"),
             InstallEvent::Progress(p) => {
                 let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-                let every = if self.tty { 1 } else { 10 };
-                if shown.is_some_and(|last| last.elapsed() < Duration::from_secs(every)) {
+                if shown.is_some_and(|last| last.elapsed() < Duration::from_secs(1)) {
                     return;
                 }
                 *shown = Some(Instant::now());
@@ -105,36 +108,54 @@ impl Printer {
 }
 
 fn progress_line(p: &InstallProgress) -> String {
-    format!(
-        "{}: {} / {} ({}/s)",
-        p.game,
-        human(p.done),
-        human(p.total),
-        human(p.rate())
-    )
+    // The launcher's UI reads this line (`launch_progress.rs`).
+    match p.fraction() {
+        Some(fraction) => format!(
+            "downloading {}: {:.0}% ({} / {}, {}/s)",
+            p.game,
+            fraction * 100.0,
+            human(p.done),
+            human(p.total),
+            human(p.rate())
+        ),
+        None => format!("downloading {}: checking", p.game),
+    }
 }
 
-/// Installs or updates `game`, showing progress on stderr.
-fn install(d: &Downloads, remote: &Remote, game: &str) -> anyhow::Result<InstallReport> {
-    let printer = Printer::new(false);
-    printer.finish(d.install(remote, game, |e| printer.event(e), &AtomicBool::new(false)))
-}
-
-/// Before a launch: installs or updates the game, then keeps its version in use.
-pub(crate) fn ensure_for_launch(game_id: &str) -> anyhow::Result<Option<InUse>> {
-    let Some(game) = downloads::install_id(game_id)? else {
-        return Ok(None);
-    };
+/// Before a launch: installs or updates the game (unless played from the
+/// remote storage) and the packages its mode uses, together, then keeps
+/// their versions in use.
+pub(crate) fn ensure_for_launch(plan: &Plan, source: Source) -> anyhow::Result<Vec<InUse>> {
+    let mut wanted = Vec::new();
+    if source == Source::Local {
+        wanted.extend(downloads::install_id(&plan.game_id.0)?.map(Wanted::game));
+    }
+    wanted.extend(plan.packages.iter().map(Wanted::package));
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
     let d = Downloads::load()?;
-    let updated = d.remote().and_then(|r| install(&d, &r, &game));
-    if let Err(e) = updated {
-        if d.installed(&game)?.is_none() {
-            return Err(e);
+    let printer = Printer::new(false);
+    let never = AtomicBool::new(false);
+    let updated = d
+        .remote()
+        .and_then(|r| d.install_all(&r, &wanted, |e| printer.event(e), &never));
+    if let Err(e) = printer.finish(updated) {
+        for w in &wanted {
+            if d.installed(&w.id)?.is_none() {
+                return Err(e);
+            }
         }
         tracing::warn!("{e:#}; launching the installed version");
     }
-    let (_, in_use) = InUse::hold(&d.dir, &game)?.context("not installed")?;
-    Ok(Some(in_use))
+    wanted
+        .iter()
+        .map(|w| {
+            let held = InUse::hold(&d.dir, &w.id)?;
+            let (_, in_use) = held.with_context(|| format!("{} is not installed", w.id))?;
+            Ok(in_use)
+        })
+        .collect()
 }
 
 pub(crate) fn install_command(game_id: &str) -> anyhow::Result<()> {
@@ -198,6 +219,11 @@ pub(crate) fn run(command: DownloadCommand) -> anyhow::Result<()> {
                     tracing::warn!("{e}");
                 }
             }
+        }
+        DownloadCommand::Preload => {
+            let printer = Printer::new(true);
+            let never = AtomicBool::new(false);
+            printer.finish(d.preload(|e| printer.event(e), &never))?;
         }
         DownloadCommand::Status => {
             for game in d.status()? {

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An install takes the data it shares with any installed game or package from
+  the disk, not only with the version it replaces.
+- UI: what a launch installs shows with its progress, on the game's page and in
+  the toast.
 - UI: the toast at the bottom right says, on every page but the game's own,
   what starts, runs or failed, besides what downloads, and when an install
   ends. A click opens the game's page, "Log" its log; an end stays until seen
@@ -30,6 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Packages: `${package.NAME}` in a config is a folder of the game server
+  (Proton, a Steam API emulator, a fix), installed with the game, in parallel.
+  Only those the launched mode uses are fetched. Identical files are shared
+  between packages with hard links.
+- `[download] preload`: packages fetched while the launcher is idle
+  (`stdgames download preload` from a terminal); paused by a launch or install.
+- `steamapi-onlinefix` and `steamapi-emu`: `common_dir`, laid over the game
+  under `overlay_dir`.
 - UI: a download indicator. What a launch downloads before the game (Conty
   fetching and installing the host's NVIDIA driver, or any `curl -#` bar) shows
   in the game page's notice, and on every page in a toast at the bottom right
@@ -251,6 +263,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- LAN sharing no longer waits up to 40 ms per chunk (`TCP_NODELAY`).
 - Game page: the end of an install, update or uninstall shows once, with its
   error, in the notice; the strip below said it again. An old install error no
   longer hides the error of the next launch.

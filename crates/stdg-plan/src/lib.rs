@@ -2,6 +2,7 @@
 
 mod cascade;
 mod expand;
+mod package;
 mod storage;
 mod validate;
 
@@ -56,7 +57,17 @@ pub fn build_plan(
     let env = |name: &str| std::env::var(name).ok();
     let storage = storage::Storage::new(&global.storage, &env);
     let storage_var = |name: &str| storage.get(name);
-    let vars = expand::expand_config(&mut config, mode_id, &runner_id, &env, &storage_var)?;
+    let packages = package::Packages::new(global);
+    let package_var = |name: &str| packages.get(name);
+    let vars = expand::expand_config(
+        &mut config,
+        mode_id,
+        &runner_id,
+        &env,
+        &storage_var,
+        &package_var,
+    )?;
+    let mut needed = packages.take();
 
     // Later tiers override earlier ones per slot; `saves` is always there.
     let mut tiers: [Vec<LayerRef>; 6] = [
@@ -71,6 +82,7 @@ pub fn build_plan(
         expand::expand_layer_ref(layer_ref, &vars)?;
     }
     let slots = validate_plan(&config, &tiers, catalog)?;
+    needed.extend(packages.take_used(slots.values()));
 
     Ok(Plan {
         game_id: game_id.clone(),
@@ -79,6 +91,7 @@ pub fn build_plan(
         runner: runner_id,
         slots,
         config,
+        packages: needed,
     })
 }
 

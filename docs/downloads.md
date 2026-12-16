@@ -32,6 +32,41 @@ stdgames update
 Launching a game installs or updates it first. Updates only fetch what
 changed, and an interrupted download resumes.
 
+## Packages
+
+Files that several games use (Proton, a Steam API emulator, online fixes) are
+published like games, and named in configs with `${package.NAME}`:
+
+```toml
+# defaults/runners/windows.toml
+layers = [
+	{ id = "proton", params = { proton_path = "${package.proton-ge9.23}", prefix_path = "${storage.scratch}/prefixes/${game.id}" } },
+]
+
+# games/neonwhite.toml: another Proton for this game
+layers = [{ id = "proton", params = { proton_path = "${package.proton-ge7.55}" } }]
+```
+
+A launch installs or updates the packages its mode uses at the same time as the
+game. A new package only downloads what no installed game or package
+has, and files identical in two packages are on the disk once (hard links).
+
+The default ones can come before the first launch, while the launcher is idle:
+
+```toml
+# defaults/global.toml
+[download]
+preload = ["proton-ge9.23", "steamemu"]
+```
+
+Publish a Proton with `gamefetch publish`, or copy its folder to the import dir
+with `rsync -a` and publish it from the admin panel. Don't upload it
+from the browser: that loses its links and executable bits. Use GE builds:
+Valve's Proton stops on a machine without a Steam client.
+
+Launchers older than this refuse a config using `${package...}` or `preload`:
+update them first.
+
 ## LAN sharing
 
 Machines on the same network share their installed games, so most of a

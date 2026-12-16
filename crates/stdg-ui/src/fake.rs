@@ -310,6 +310,10 @@ impl Runtime for Fake {
         Ok(vec![self.installing(game, on_event, cancel)?])
     }
 
+    fn preload(&self, _cancel: &AtomicBool) -> anyhow::Result<usize> {
+        Ok(0)
+    }
+
     fn uninstall(&self, game: &str) -> anyhow::Result<Uninstalled> {
         let game = downloads::require_install_id(game)?;
         sleep(300);

@@ -22,6 +22,7 @@ stdg-layers-supervision = { workspace = true }
 stdg-saves = { workspace = true }
 stdg-settings = { workspace = true }
 stdg-steamcloud = { workspace = true }
+stdg-depot = { workspace = true }
 stdg-download = { workspace = true }
 stdg-net = { workspace = true }
 anyhow = { workspace = true }
@@ -34,7 +35,6 @@ serde_json = { workspace = true }
 sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
-stdg-depot = { workspace = true }
 tempfile = { workspace = true }
 tiny_http = { workspace = true }
 

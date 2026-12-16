@@ -227,7 +227,14 @@ fn a_cancelled_install_resumes() {
         after: Some(2),
         seen: AtomicUsize::new(0),
     };
-    let out = install_cancellable(&dir, "demo", &canceller, 1, &Progress::default(), &cancel);
+    let out = install_cancellable(
+        &dir,
+        ("demo", Kind::Game),
+        &canceller,
+        1,
+        &Progress::default(),
+        &cancel,
+    );
     assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
     assert!(installed(&dir, "demo").expect("read").is_none());
     assert_eq!(server.fetched.load(Ordering::SeqCst), 2, "stopped at once");
@@ -266,12 +273,26 @@ fn a_cancelled_update_keeps_the_installed_version() {
         after: None,
         seen: AtomicUsize::new(0),
     };
-    let out = install_cancellable(&dir, "demo", &canceller, 2, &Progress::default(), &cancel);
+    let out = install_cancellable(
+        &dir,
+        ("demo", Kind::Game),
+        &canceller,
+        2,
+        &Progress::default(),
+        &cancel,
+    );
     assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
     assert_eq!(installed(&dir, "demo").expect("read").expect("some").id, v1);
 
     // Already cancelled: nothing is asked of the server.
-    let out = install_cancellable(&dir, "demo", &canceller, 2, &Progress::default(), &cancel);
+    let out = install_cancellable(
+        &dir,
+        ("demo", Kind::Game),
+        &canceller,
+        2,
+        &Progress::default(),
+        &cancel,
+    );
     assert!(matches!(out, Err(Error::Cancelled)), "{out:?}");
 
     install(&dir, "demo", &server, 2, &Progress::default()).expect("resume");
@@ -381,4 +402,141 @@ fn a_refused_address_is_named() {
     let (url, _) = answer_once("HTTP/1.1 403 Forbidden\r\nContent-Length: 4\r\n\r\nnope");
     let err = crate::Remote::new(&url).games().expect_err("refused");
     assert!(matches!(err, crate::Error::Forbidden(None)), "{err}");
+}
+
+/// A server with several packages, sharing chunks.
+#[derive(Default)]
+struct Depot {
+    mem: Mem,
+    latest: Mutex<HashMap<String, Id>>,
+}
+
+impl Depot {
+    fn publish(&self, id: &str, dir: &Path) {
+        let manifest = self.mem.publish(dir, id);
+        self.latest
+            .lock()
+            .expect("lock")
+            .insert(id.into(), manifest);
+    }
+}
+
+impl Source for Depot {
+    fn index(&self, game: &str) -> Result<GameIndex, Error> {
+        let latest = self.latest.lock().expect("lock").get(game).copied();
+        Ok(GameIndex {
+            latest: latest.ok_or(Error::NotFound(game.into()))?,
+            versions: vec![],
+        })
+    }
+    fn manifest(&self, id: &Id) -> Result<Vec<u8>, Error> {
+        self.mem.manifest(id)
+    }
+    fn chunk(&self, chunk: &ChunkRef) -> Result<Vec<u8>, Error> {
+        self.mem.chunk(chunk)
+    }
+}
+
+fn add(dir: &Path, depot: &Depot, id: &str, kind: Kind) -> Progress {
+    let progress = Progress::default();
+    let never = AtomicBool::new(false);
+    install_cancellable(dir, (id, kind), depot, 2, &progress, &never).expect(id);
+    progress
+}
+
+fn inode(path: &Path) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(path).expect("meta"))
+}
+
+#[test]
+fn packages_share_files_and_games_only_copy() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (src, dir) = (tmp.path().join("src"), tmp.path().join("games"));
+    let depot = Depot::default();
+    game(&src, "one");
+    for id in ["proton-1", "proton-3", "game"] {
+        depot.publish(id, &src);
+    }
+    let two = tmp.path().join("two");
+    game(&two, "two");
+    depot.publish("proton-2", &two);
+
+    add(&dir, &depot, "proton-1", Kind::Package);
+    let before = depot.mem.fetched.load(Ordering::SeqCst);
+    let progress = add(&dir, &depot, "proton-2", Kind::Package);
+    let fetched = depot.mem.fetched.load(Ordering::SeqCst) - before;
+    assert_eq!(fetched, 1, "only save.cfg differs");
+    assert_eq!(progress.done(), progress.total.load(Ordering::Relaxed));
+    same(&two, &dir.join("proton-2/current"));
+    let file = |id: &str, f: &str| dir.join(id).join("current").join(f);
+    assert_eq!(
+        inode(&file("proton-1", "data/a.pak")),
+        inode(&file("proton-2", "data/a.pak"))
+    );
+    assert_ne!(
+        inode(&file("proton-1", "save.cfg")),
+        inode(&file("proton-2", "save.cfg"))
+    );
+
+    // A game takes the data but never shares the files: it may write them.
+    let progress = add(&dir, &depot, "game", Kind::Game);
+    assert_eq!(progress.downloaded.load(Ordering::Relaxed), 0);
+    same(&src, &dir.join("game/current"));
+    assert_ne!(
+        inode(&file("proton-1", "data/a.pak")),
+        inode(&file("game", "data/a.pak"))
+    );
+
+    // A changed file is not linked, and a removed package breaks no other.
+    let damaged = file("proton-1", "data/a.pak");
+    std::fs::write(&damaged, noise("bad", 3 << 20)).expect("write");
+    std::fs::write(file("proton-1", "data/b.pak"), b"short").expect("write");
+    add(&dir, &depot, "proton-3", Kind::Package);
+    same(&src, &dir.join("proton-3/current"));
+    for id in ["proton-1", "proton-2"] {
+        assert!(uninstall(&dir, id).expect("uninstall"));
+    }
+    same(&src, &dir.join("proton-3/current"));
+}
+
+#[test]
+fn an_interrupted_package_resumes_without_writing_shared_files() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (src, two) = (tmp.path().join("src"), tmp.path().join("two"));
+    let dir = tmp.path().join("games");
+    let depot = Depot::default();
+    game(&src, "one");
+    game(&two, "two");
+    std::fs::write(two.join("extra.bin"), noise("extra", 9 << 20)).expect("write");
+    depot.publish("proton-1", &src);
+    depot.publish("proton-2", &two);
+    add(&dir, &depot, "proton-1", Kind::Package);
+
+    let shared = dir.join("proton-1/current/data/a.pak");
+    let written = std::fs::metadata(&shared)
+        .and_then(|m| m.modified())
+        .expect("mtime");
+    let sent = depot.mem.fetched.load(Ordering::SeqCst);
+    *depot.mem.fail_after.lock().expect("lock") = Some(sent + 1);
+    let never = AtomicBool::new(false);
+    let out = install_cancellable(
+        &dir,
+        ("proton-2", Kind::Package),
+        &depot,
+        1,
+        &Progress::default(),
+        &never,
+    );
+    assert!(out.is_err());
+    *depot.mem.fail_after.lock().expect("lock") = None;
+    add(&dir, &depot, "proton-2", Kind::Package);
+    same(&two, &dir.join("proton-2/current"));
+    assert_eq!(
+        inode(&shared),
+        inode(&dir.join("proton-2/current/data/a.pak"))
+    );
+    let after = std::fs::metadata(&shared)
+        .and_then(|m| m.modified())
+        .expect("mtime");
+    assert_eq!(after, written);
 }

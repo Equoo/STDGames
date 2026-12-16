@@ -55,6 +55,9 @@ pub trait Runtime: Send + Sync {
         on_event: &(dyn Fn(InstallEvent) + Sync),
         cancel: &AtomicBool,
     ) -> anyhow::Result<Vec<InstallReport>>;
+    /// `Downloads::preload`: the default packages, ahead of the first
+    /// launch. Returns how many were installed or updated.
+    fn preload(&self, cancel: &AtomicBool) -> anyhow::Result<usize>;
     /// `downloads::uninstall`.
     fn uninstall(&self, game: &str) -> anyhow::Result<Uninstalled>;
     /// `saves::list`.
@@ -198,6 +201,12 @@ impl Runtime for Api {
         cancel: &AtomicBool,
     ) -> anyhow::Result<Vec<InstallReport>> {
         downloads::update(Some(game), on_event, cancel)
+    }
+
+    fn preload(&self, cancel: &AtomicBool) -> anyhow::Result<usize> {
+        let reports = downloads::Downloads::load()?.preload(|_| {}, cancel)?;
+        let new = |r: &&InstallReport| r.outcome != downloads::InstallOutcome::UpToDate;
+        Ok(reports.iter().filter(new).count())
     }
 
     fn uninstall(&self, game: &str) -> anyhow::Result<Uninstalled> {

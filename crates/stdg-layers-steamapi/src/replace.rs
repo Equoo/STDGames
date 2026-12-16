@@ -155,8 +155,9 @@ pub struct SteamApiReplaceLayer {
     pub replace_lib: bool,
     /// Libraries found in the game.
     pub libs: Vec<LibReplace>,
-    /// Files laid read-only over the game, at their relative paths.
-    pub overlay_dir: Option<PathBuf>,
+    /// Folders laid read-only over the game, at their files' relative paths;
+    /// the last one wins.
+    pub overlay_dirs: Vec<PathBuf>,
     /// Exported to the game when set.
     pub app_id: Option<String>,
 }
@@ -181,14 +182,12 @@ impl Layer for SteamApiReplaceLayer {
     }
 
     fn preflight(&self, _ctx: &LaunchCtx) -> Result<(), Diagnostic> {
-        if let Some(overlay_dir) = &self.overlay_dir
-            && !overlay_dir.is_dir()
-        {
+        if let Some(missing) = self.overlay_dirs.iter().find(|d| !d.is_dir()) {
             return Err(Diagnostic::error(format!(
                 "overlay directory {} does not exist",
-                overlay_dir.display()
+                missing.display()
             ))
-            .with_hint("set `overlay_dir`"));
+            .with_hint("set `overlay_dir` (and `common_dir`)"));
         }
         if self.replace_lib && self.libs.is_empty() {
             return Err(Diagnostic::error(format!(
@@ -215,7 +214,7 @@ impl Layer for SteamApiReplaceLayer {
 
     fn container_needs(&self, _ctx: &LaunchCtx) -> Vec<Binding> {
         let mut needs = Vec::new();
-        if let Some(overlay_dir) = &self.overlay_dir {
+        for overlay_dir in &self.overlay_dirs {
             needs.push(Binding {
                 source: PathValue::Translated {
                     host: overlay_dir.clone(),

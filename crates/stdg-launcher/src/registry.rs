@@ -182,6 +182,13 @@ fn steamapi_replace(r: &LayerRef, c: &ResolvedConfig, kind: ReplaceKind) -> Laye
         ReplaceKind::OnlineFix => Some(required_path(r, "overlay_dir")?),
         ReplaceKind::Emu => r.param("overlay_dir").map(PathBuf::from),
     };
+    // Shared by many games, under the game's own; a game with nothing of its
+    // own names the same folder twice.
+    let common_dir = r
+        .param("common_dir")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .filter(|d| Some(d) != overlay_dir.as_ref());
 
     let libs = if replace_lib {
         let platform = Platform::of(&c.target).ok_or_else(|| CoreError::IncompatibleTarget {
@@ -213,7 +220,7 @@ fn steamapi_replace(r: &LayerRef, c: &ResolvedConfig, kind: ReplaceKind) -> Laye
         game_root: c.root.clone(),
         replace_lib,
         libs,
-        overlay_dir,
+        overlay_dirs: common_dir.into_iter().chain(overlay_dir).collect(),
         app_id: app_id(r, c),
     }))
 }
@@ -554,6 +561,7 @@ mod tests {
         let config = config(root);
         let ctx = LaunchCtx {
             plan: Plan {
+                packages: std::collections::BTreeSet::new(),
                 game_id: config.game_id.clone(),
                 mode_id: ModeId("m".to_string()),
                 target: config.target.clone(),
@@ -602,6 +610,20 @@ mod tests {
         let needs = resolve(&r, root.path());
         assert_eq!(needs.len(), 1, "no library replacement by default");
         assert_eq!(needs[0].mode, stdg_core::BindMode::OverlayLower);
+
+        let hosts = |overlay: &str| -> Vec<PathBuf> {
+            let r = LayerRef::new("steamapi-onlinefix")
+                .with_param("common_dir", "/common")
+                .with_param("overlay_dir", overlay);
+            let needs = resolve(&r, root.path());
+            needs.iter().map(|b| b.source.host().into()).collect()
+        };
+        assert_eq!(
+            hosts("/fix"),
+            [PathBuf::from("/common"), PathBuf::from("/fix")],
+            "the game's own files win"
+        );
+        assert_eq!(hosts("/common"), [PathBuf::from("/common")]);
 
         let err = build_registry()
             .resolve_layer(&LayerRef::new("steamapi-onlinefix"), &config(root.path()))

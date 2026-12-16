@@ -1,6 +1,7 @@
 //! Serves chunks to LAN peers. A request must name the version's manifest id,
 //! which only the game server hands out.
 
+use std::net::TcpListener;
 use std::sync::Arc;
 
 use stdg_depot::Id;
@@ -11,8 +12,10 @@ use crate::Error;
 
 /// Binds `port` (any free one if taken or 0) and serves `shares` on `threads` threads.
 pub(crate) fn start(port: u16, shares: &Shares, threads: usize) -> Result<u16, Error> {
-    let server = tiny_http::Server::http(("0.0.0.0", port))
-        .or_else(|_| tiny_http::Server::http(("0.0.0.0", 0)))
+    let server = listen(port)
+        .or_else(|_| listen(0))
+        .map_err(Into::into)
+        .and_then(|listener| tiny_http::Server::from_listener(listener, None))
         .map_err(|e| Error::Http(format!("peer server: {e}")))?;
     let bound = server.server_addr().to_ip().map_or(0, |a| a.port());
     let server = Arc::new(server);
@@ -27,6 +30,14 @@ pub(crate) fn start(port: u16, shares: &Shares, threads: usize) -> Result<u16, E
         });
     }
     Ok(bound)
+}
+
+/// Listens on `port`; accepted connections inherit `TCP_NODELAY`. Without it
+/// the end of most answers waits for the client's delayed ACK, 40 ms each.
+fn listen(port: u16) -> std::io::Result<TcpListener> {
+    let listener = TcpListener::bind(("0.0.0.0", port))?;
+    socket2::SockRef::from(&listener).set_tcp_nodelay(true)?;
+    Ok(listener)
 }
 
 fn answer(shares: &Shares, method: &Method, url: &str) -> ResponseBox {
@@ -58,5 +69,19 @@ fn answer(shares: &Shares, method: &Method, url: &str) -> ResponseBox {
             }
         }
         _ => not_found(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listen;
+
+    #[test]
+    fn connections_send_without_delay() {
+        let listener = listen(0).expect("listen");
+        let port = listener.local_addr().expect("addr").port();
+        let _client = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let (accepted, _) = listener.accept().expect("accept");
+        assert!(accepted.nodelay().expect("option"));
     }
 }

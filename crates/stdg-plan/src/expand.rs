@@ -4,6 +4,8 @@
 //! - `${game.id}`, `${game.app_id}`, `${game.root}`, `${game.executable}`, `${mode.id}`, `${runner.id}`.
 //! - `${launcher.cwd}`, `${launcher.dir}`: launcher working dir and executable dir.
 //! - `${storage.NAME}`: a `[storage.NAME]` location of `defaults/global.toml`.
+//! - `${package.NAME}`: where the game server's package NAME is installed. NAME may hold
+//!   variables: `${package.onlinefix-${game.id}}`.
 //! - `$$`: a literal `$`.
 
 use std::path::PathBuf;
@@ -32,6 +34,8 @@ pub struct Vars<'a> {
     pub env: &'a dyn Fn(&str) -> Option<String>,
     /// `${storage.NAME}` lookup.
     pub storage: &'a dyn Fn(&str) -> Result<String, String>,
+    /// `${package.NAME}` lookup.
+    pub package: &'a dyn Fn(&str) -> Result<String, String>,
 }
 
 impl std::fmt::Debug for Vars<'_> {
@@ -57,6 +61,9 @@ impl Vars<'_> {
         }
         if let Some(name) = name.strip_prefix("storage.") {
             return (self.storage)(name);
+        }
+        if let Some(name) = name.strip_prefix("package.") {
+            return (self.package)(&expand(name, self)?);
         }
         let value = match name {
             "game.id" => Some(&self.game_id),
@@ -92,9 +99,7 @@ pub fn expand(input: &str, vars: &Vars<'_>) -> Result<String, String> {
             out.push('$');
             rest = tail;
         } else if let Some(body) = after.strip_prefix('{') {
-            let end = body
-                .find('}')
-                .ok_or_else(|| format!("unclosed `${{` in {input:?}"))?;
+            let end = closing_brace(body).ok_or_else(|| format!("unclosed `${{` in {input:?}"))?;
             out.push_str(&vars.lookup(&body[..end])?);
             rest = &body[end + 1..];
         } else {
@@ -105,6 +110,20 @@ pub fn expand(input: &str, vars: &Vars<'_>) -> Result<String, String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// Where the `}` closing a reference is, past the references inside it.
+fn closing_brace(body: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (at, c) in body.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' if depth == 0 => return Some(at),
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn expand_at(
@@ -143,6 +162,7 @@ pub fn expand_global(input: &str, global: &crate::GlobalDefaults) -> Result<Stri
         runner_id: String::new(),
         env: &env,
         storage: &storage_var,
+        package: &|_| Err("no package here".to_string()),
     };
     if input.contains("${game.") || input.contains("${mode.") || input.contains("${runner.") {
         return Err(format!(
@@ -159,6 +179,7 @@ pub(crate) fn expand_config<'a>(
     runner_id: &RunnerId,
     env: &'a dyn Fn(&str) -> Option<String>,
     storage: &'a dyn Fn(&str) -> Result<String, String>,
+    package: &'a dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Vars<'a>, CoreError> {
     let mut vars = Vars {
         game_id: config.game_id.0.clone(),
@@ -173,6 +194,7 @@ pub(crate) fn expand_config<'a>(
         runner_id: runner_id.0.clone(),
         env,
         storage,
+        package,
     };
 
     // `root` first, then `executable`: later values may refer to them.
@@ -338,6 +360,7 @@ mod tests {
             runner_id: "windows".to_string(),
             env: &fake_env,
             storage: &fake_storage,
+            package: &|name| Ok(format!("/pkg/{name}")),
         }
     }
 
@@ -351,6 +374,15 @@ mod tests {
             expand("${game.root}/${game.executable} on ${runner.id}", &vars()).as_deref(),
             Ok("/srv/games/repo/REPO.exe on windows")
         );
+    }
+
+    #[test]
+    fn a_package_name_may_hold_variables() {
+        assert_eq!(
+            expand("${package.fix-${game.id}}/${mode.id}", &vars()).as_deref(),
+            Ok("/pkg/fix-repo/steam")
+        );
+        assert!(expand("${package.fix-${game.id}", &vars()).is_err());
     }
 
     #[test]
@@ -458,6 +490,7 @@ mod tests {
             &RunnerId("windows".to_string()),
             &fake_env,
             &fake_storage,
+            &|_| Err("no package".to_string()),
         )
         .expect("all variables resolve");
         assert_eq!(config.root, PathBuf::from("/srv/games/repo"));

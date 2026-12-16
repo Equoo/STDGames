@@ -56,6 +56,10 @@ pub struct DownloadConfig {
     /// games with `install = { ..., remote = true }` played without
     /// installing them.
     pub remote: Option<String>,
+    /// Packages fetched while the launcher is idle, so the first launch
+    /// does not wait for them: the default Proton.
+    #[serde(default)]
+    pub preload: Vec<String>,
 }
 
 /// `[download.lan]`.
@@ -104,6 +108,7 @@ impl Default for DownloadConfig {
             dir: default_install_dir(),
             lan: LanSettings::default(),
             remote: None,
+            preload: Vec::new(),
         }
     }
 }

@@ -39,11 +39,7 @@ pub(crate) fn run(
 ) -> anyhow::Result<u8> {
     let (registry, mut plan) = load_plan_from(game_id_str, mode_id_str, profile, source)?;
     // Held until the game exits, so an update does not delete its files.
-    // Played remotely, nothing is installed.
-    let _in_use = match source {
-        Source::Local => crate::download::ensure_for_launch(game_id_str)?,
-        Source::Remote => None,
-    };
+    let _in_use = crate::download::ensure_for_launch(&plan, source)?;
 
     if program == Program::Shell {
         plan.config.executable = PathBuf::from("/bin/bash");

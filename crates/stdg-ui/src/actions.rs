@@ -168,6 +168,8 @@ struct Actions {
     login: Option<LoginRun>,
     task: Option<Task>,
     task_log: Log,
+    /// Set to stop fetching the default packages, while that runs.
+    preload: Option<Arc<AtomicBool>>,
     /// A client starts or stops.
     client_busy: bool,
     /// `stdgames client start`, for a client that needs a terminal.
@@ -253,6 +255,7 @@ pub fn install(ui: &AppWindow) {
             login: None,
             task: None,
             task_log: Log::default(),
+            preload: None,
             client_busy: false,
             client_job: None,
             interactive: BTreeSet::new(),
@@ -471,6 +474,7 @@ pub fn install(ui: &AppWindow) {
         a.refresh_steam();
         a.refresh_storages();
         a.refresh_installed();
+        a.start_preload();
     });
 }
 
@@ -705,9 +709,42 @@ impl Actions {
         rt.set_run_message(SharedString::new());
         store.set_running(true);
         store.set_running_id(id.into());
+        self.pause_preload();
         self.run = runtime::spawn(&args, post(Kind::Run));
         self.show_activity(ui);
         self.refresh_log(ui);
+    }
+
+    /// Fetches the default packages (Proton) while nothing else goes on.
+    fn start_preload(&mut self) {
+        if self.preload.is_some() || self.run.is_some() || self.task.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.preload = Some(cancel.clone());
+        background(
+            &self.runtime,
+            move |runtime| runtime.preload(&cancel),
+            |a, _, result| {
+                let paused = a.preload.take().is_some_and(|c| c.load(Ordering::Relaxed));
+                match flat(result) {
+                    Ok(0) => {}
+                    Ok(_) => a.refresh_installed(),
+                    // Idle again before it had stopped: go on.
+                    Err(_) if paused => a.start_preload(),
+                    // The launch that needs them says what is wrong.
+                    Err(error) => eprintln!("preloading packages: {error}"),
+                }
+            },
+        );
+    }
+
+    /// Leaves the network and the packages to a launch or an install; what
+    /// was fetched is kept.
+    fn pause_preload(&self) {
+        if let Some(cancel) = &self.preload {
+            cancel.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Shows the launch's download or setup step (the notice, the toast, the tray).
@@ -1058,6 +1095,7 @@ impl Actions {
         if self.task.is_some() {
             return;
         }
+        self.pause_preload();
         let id = self.next_id();
         let cancel = Arc::new(AtomicBool::new(false));
         self.task = Some(Task {
@@ -1138,6 +1176,7 @@ impl Actions {
                 rt.set_task_label(format!("{label} failed: {panic}").into());
             }
         }
+        self.start_preload();
         // Logout, Steam Cloud: the Steam state may have changed.
         self.refresh_steam();
         self.refresh_log(ui);
@@ -1275,6 +1314,8 @@ impl Actions {
         self.show_activity(ui);
         if self.quitting {
             let _ = slint::quit_event_loop();
+        } else {
+            self.start_preload();
         }
     }
 

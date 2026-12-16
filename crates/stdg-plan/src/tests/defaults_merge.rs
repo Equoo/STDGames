@@ -260,3 +260,39 @@ fn installed_games_default_their_root_to_the_install() {
         std::path::PathBuf::from("${storage.scratch}/games/repo/current")
     );
 }
+
+#[test]
+fn a_plan_names_the_packages_it_uses_and_only_them() {
+    let proton = |name: &str| {
+        LayerRef::new("proton").with_param("proton_path", format!("${{package.{name}}}"))
+    };
+    let mut global = super::fixtures::default_globals();
+    global.download.dir = "/games".to_string();
+    let runner_defaults = runner_defaults_for("desktop", &[proton("proton-1")]);
+    let plan = |layers: &[LayerRef]| {
+        build_plan(
+            &game_id(),
+            &mode_id("desktop"),
+            &global,
+            &runner_defaults,
+            &with_mode(
+                base_game(TargetKind::Windows),
+                "desktop",
+                mode_with_layers(layers),
+            ),
+            &FakeCatalog,
+            &FakeRunnerCatalog::new(),
+        )
+    };
+
+    let default = plan(&[]).expect("plan");
+    assert_eq!(default.packages, ["proton-1".to_string()].into());
+    let compat = default.slots.get(&Slot::Compat).expect("compat");
+    assert_eq!(compat.param("proton_path"), Some("/games/proton-1/current"));
+
+    // `proton-10` replaces `proton-1`, which is not downloaded for it.
+    let own = plan(&[proton("proton-10")]).expect("plan");
+    assert_eq!(own.packages, ["proton-10".to_string()].into());
+
+    assert!(plan(&[proton("../proton")]).is_err());
+}

@@ -28,6 +28,7 @@ fn test_ctx() -> LaunchCtx {
         program: None,
     };
     let plan = Plan {
+        packages: std::collections::BTreeSet::new(),
         game_id: config.game_id.clone(),
         mode_id: ModeId("test".to_string()),
         target: config.target.clone(),

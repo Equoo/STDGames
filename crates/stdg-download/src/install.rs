@@ -2,6 +2,9 @@
 //!
 //! Next to each version: `<id>.json` (its manifest), `<id>.state` (chunks written, while
 //! incomplete) and `<id>.inuse` (shared-locked by launches, so updates keep it).
+//!
+//! An install takes the chunks it shares with anything else installed in `<dir>` from there.
+//! Between packages (marked by `<dir>/<id>/.package`), identical files are hard links.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -19,6 +22,19 @@ use crate::{Error, Source};
 
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
 
+/// In a package's folder, next to its versions.
+const PACKAGE_MARK: &str = ".package";
+
+/// What is installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A game: its files are its own, since it may write to them.
+    Game,
+    /// Files games use but never change (Proton, a Steam API emulator):
+    /// shared with other packages through hard links.
+    Package,
+}
+
 /// Bytes to fetch and fetched, for showing progress.
 #[derive(Debug, Default)]
 pub struct Progress {
@@ -26,7 +42,7 @@ pub struct Progress {
     pub total: AtomicU64,
     /// Already there when the install started (resumed).
     pub resumed: AtomicU64,
-    /// Copied from the previous version.
+    /// Taken from what is installed: the previous version, other games and packages.
     pub copied: AtomicU64,
     /// Downloaded.
     pub downloaded: AtomicU64,
@@ -130,7 +146,7 @@ pub fn install(
 ) -> Result<Outcome, Error> {
     install_cancellable(
         dir,
-        game,
+        (game, Kind::Game),
         source,
         threads,
         progress,
@@ -142,9 +158,11 @@ pub fn install(
 ///
 /// A cancelled install is left like an interrupted one: the chunks written so
 /// far are recorded, `current` is untouched, and the next install resumes.
+///
+/// Once installed as a [`Kind::Package`], it stays one whatever `kind` says.
 pub fn install_cancellable(
     dir: &Path,
-    game: &str,
+    (game, kind): (&str, Kind),
     source: &dyn Source,
     threads: usize,
     progress: &Progress,
@@ -158,6 +176,11 @@ pub fn install_cancellable(
 
     check(cancel)?;
     let target = source.index(game)?.latest;
+    let mark = gdir.join(PACKAGE_MARK);
+    if kind == Kind::Package {
+        File::create(&mark).map_err(Error::io(&mark))?;
+    }
+    let is_package = mark.exists();
     let current = installed(dir, game)?;
     if current.as_ref().is_some_and(|c| c.id == target) {
         remove_old(&gdir, &target)?;
@@ -171,14 +194,16 @@ pub fn install_cancellable(
     let resuming = root.is_dir();
     prepare(&root, &manifest)?;
 
-    let job = Job::new(&root, &manifest, &state_path, resuming, cancel);
+    let mut job = Job::new(&root, &manifest, &state_path, resuming, cancel);
     let total: u64 = job.chunks.iter().map(|c| u64::from(c.size)).sum();
     progress.total.store(total, Ordering::Relaxed);
     progress.resumed.store(job.done_bytes(), Ordering::Relaxed);
 
-    if let Some(old) = &current {
-        job.copy_from(old, progress)?;
+    let donors = donors(dir, game, current.as_ref());
+    if is_package {
+        job.link_from(&donors, &manifest, progress)?;
     }
+    job.copy_from(&donors, progress)?;
     job.download(source, threads, progress)?;
     job.finish(&manifest)?;
     std::fs::remove_file(&state_path).or_else(ignore_missing)?;
@@ -283,6 +308,10 @@ fn prepare(root: &Path, manifest: &Manifest) -> Result<(), Error> {
     }
     for f in &manifest.files {
         let path = root.join(&f.path);
+        // Resuming: not opened again, it may be linked to a program that runs.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == f.size) {
+            continue;
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(Error::io(parent))?;
         }
@@ -305,9 +334,77 @@ fn prepare(root: &Path, manifest: &Manifest) -> Result<(), Error> {
     Ok(())
 }
 
+/// Something installed that may hold files or chunks of another version.
+struct Donor {
+    installed: Installed,
+    /// A package: its files may be linked.
+    linkable: bool,
+}
+
+/// `current`, then every other game and package under `dir`. One that cannot
+/// be read is left out: its chunks are downloaded instead.
+fn donors(dir: &Path, game: &str, current: Option<&Installed>) -> Vec<Donor> {
+    let linkable = |name: &str| dir.join(name).join(PACKAGE_MARK).exists();
+    let mut out: Vec<Donor> = current
+        .map(|c| Donor {
+            installed: c.clone(),
+            linkable: linkable(game),
+        })
+        .into_iter()
+        .collect();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|n| *n != game) else {
+            continue;
+        };
+        if let Ok(Some(installed)) = installed(dir, name) {
+            out.push(Donor {
+                installed,
+                linkable: linkable(name),
+            });
+        }
+    }
+    out
+}
+
+/// Whether the file at `path` is exactly `chunks`.
+fn holds(path: &Path, chunks: &[ChunkRef]) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let size: u64 = chunks.iter().map(|c| u64::from(c.size)).sum();
+    if !file.metadata().is_ok_and(|m| m.len() == size) {
+        return false;
+    }
+    let mut offset = 0;
+    chunks.iter().all(|c| {
+        let mut raw = vec![0; c.size as usize];
+        let read = file.read_exact_at(&mut raw, offset);
+        offset += u64::from(c.size);
+        read.is_ok() && stdg_depot::verify(c, &raw).is_ok()
+    })
+}
+
+/// Puts a hard link to `from` in place of `to`; `false` when it cannot
+/// (another disk, too many links).
+fn link_over(from: &Path, to: &Path) -> bool {
+    let mut tmp = to.as_os_str().to_owned();
+    tmp.push(".stdg-link");
+    let tmp = PathBuf::from(tmp);
+    let linked = std::fs::hard_link(from, &tmp).is_ok() && std::fs::rename(&tmp, to).is_ok();
+    // A rename onto the same inode does nothing and leaves `tmp`.
+    let _ = std::fs::remove_file(&tmp);
+    linked
+}
+
 /// The distinct chunks of a version, where each goes, and which are written.
 struct Job<'a> {
     files: Vec<PathBuf>,
+    /// Files that are links to another package's: never written.
+    linked: Vec<bool>,
     chunks: Vec<ChunkRef>,
     places: Vec<Vec<(usize, u64)>>,
     done: Mutex<Vec<bool>>,
@@ -352,6 +449,7 @@ impl<'a> Job<'a> {
         };
         Self {
             files: manifest.files.iter().map(|f| root.join(&f.path)).collect(),
+            linked: vec![false; manifest.files.len()],
             chunks,
             places,
             done: Mutex::new(done),
@@ -379,6 +477,9 @@ impl<'a> Job<'a> {
 
     fn write(&self, i: usize, raw: &[u8]) -> Result<(), Error> {
         for &(fi, offset) in &self.places[i] {
+            if self.linked[fi] {
+                continue;
+            }
             let path = &self.files[fi];
             let file = OpenOptions::new()
                 .write(true)
@@ -415,18 +516,59 @@ impl<'a> Job<'a> {
         write_atomic(self.state_path, &snapshot)
     }
 
-    /// Takes unchanged chunks from the version being replaced.
-    fn copy_from(&self, old: &Installed, progress: &Progress) -> Result<(), Error> {
-        let mut at: HashMap<Id, (PathBuf, u64)> = HashMap::new();
-        for f in &old.manifest.files {
-            let mut offset = 0;
-            for c in &f.chunks {
-                at.entry(c.id)
-                    .or_insert_with(|| (old.dir.join(&f.path), offset));
-                offset += u64::from(c.size);
+    /// Links the files other packages have, so each is on the disk once.
+    fn link_from(
+        &mut self,
+        donors: &[Donor],
+        manifest: &Manifest,
+        progress: &Progress,
+    ) -> Result<(), Error> {
+        let mut at: HashMap<(bool, &[ChunkRef]), PathBuf> = HashMap::new();
+        for donor in donors.iter().filter(|d| d.linkable) {
+            for f in &donor.installed.manifest.files {
+                at.entry((f.executable, &f.chunks))
+                    .or_insert_with(|| donor.installed.dir.join(&f.path));
             }
         }
-        for i in self.todo() {
+        for (fi, f) in manifest.files.iter().enumerate() {
+            check(self.cancel)?;
+            if f.chunks.is_empty() {
+                continue;
+            }
+            if let Some(from) = at.get(&(f.executable, f.chunks.as_slice())) {
+                self.linked[fi] = holds(from, &f.chunks) && link_over(from, &self.files[fi]);
+            }
+        }
+        let mut done = lock(&self.done);
+        for (i, places) in self.places.iter().enumerate() {
+            if !done[i] && places.iter().all(|(fi, _)| self.linked[*fi]) {
+                done[i] = true;
+                progress
+                    .copied
+                    .fetch_add(u64::from(self.chunks[i].size), Ordering::Relaxed);
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes the chunks `donors` have.
+    fn copy_from(&self, donors: &[Donor], progress: &Progress) -> Result<(), Error> {
+        let todo = self.todo();
+        let wanted: HashSet<Id> = todo.iter().map(|i| self.chunks[*i].id).collect();
+        let mut at: HashMap<Id, (PathBuf, u64)> = HashMap::new();
+        for old in donors.iter().map(|d| &d.installed) {
+            for f in &old.manifest.files {
+                let mut offset = 0;
+                for c in &f.chunks {
+                    if wanted.contains(&c.id) {
+                        at.entry(c.id)
+                            .or_insert_with(|| (old.dir.join(&f.path), offset));
+                    }
+                    offset += u64::from(c.size);
+                }
+            }
+        }
+        for i in todo {
             if self.cancel.load(Ordering::Relaxed) {
                 // Keep what was copied for the next attempt.
                 self.flush()?;

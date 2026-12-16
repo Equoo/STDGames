@@ -130,6 +130,7 @@ fn plan_lists_only_filled_slots_innermost_first() {
     slots.insert(Slot::Sandbox, LayerRef::new("conty"));
     slots.insert(Slot::Compat, LayerRef::new("proton"));
     let plan = Plan {
+        packages: std::collections::BTreeSet::new(),
         game_id: config.game_id.clone(),
         mode_id: ModeId("m".into()),
         target: config.target.clone(),

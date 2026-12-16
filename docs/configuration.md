@@ -19,7 +19,9 @@ Strings can use variables:
 prefix_path = "~/.local/share/stdgames/prefixes/${game.id}"
 ```
 
-`${env:NAME}`, `${game.id}`, `${game.root}`, `${mode.id}`, `${runner.id}`.
+`${env:NAME}`, `${game.id}`, `${game.root}`, `${mode.id}`, `${runner.id}`,
+`${storage.NAME}`, and `${package.NAME}` for a [package](downloads.md#packages)
+of the game server.
 Write `$$` for a literal `$`.
 
 ## Steam API
@@ -28,7 +30,7 @@ Write `$$` for a literal `$`.
 | --- | --- |
 | `steamapi-native` | nothing, the real Steam API |
 | `steamapi-emu` | replaces the Steam API library with an emulator |
-| `steamapi-onlinefix` | lays a fix folder over the game (`overlay_dir`) |
+| `steamapi-onlinefix` | lays a fix folder over the game (`overlay_dir`), above one shared by games (`common_dir`) |
 
 ## Conty without setuid FUSE
 

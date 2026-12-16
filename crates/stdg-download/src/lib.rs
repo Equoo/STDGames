@@ -5,7 +5,7 @@ pub mod lan;
 mod remote;
 
 pub use install::{
-    InUse, Installed, Outcome, Progress, install, install_cancellable, installed, uninstall,
+    InUse, Installed, Kind, Outcome, Progress, install, install_cancellable, installed, uninstall,
 };
 pub use remote::{GameIndex, Release, Remote, Source, TIMEOUT};
 

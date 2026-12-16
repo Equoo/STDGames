@@ -1,6 +1,6 @@
 //! The planner's output.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     config::ResolvedConfig,
@@ -25,6 +25,8 @@ pub struct Plan {
     pub slots: BTreeMap<Slot, LayerRef>,
     /// The fully resolved configuration.
     pub config: ResolvedConfig,
+    /// Packages of the game server its paths lie in (`${package.NAME}`).
+    pub packages: BTreeSet<String>,
 }
 
 impl Plan {

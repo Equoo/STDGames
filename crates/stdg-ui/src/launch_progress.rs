@@ -1,7 +1,8 @@
 //! Downloads and long setup steps seen in a launch's output, for the
 //! download indicator: Conty fetching and installing the host's NVIDIA driver
 //! (`Downloading the Nvidia driver 580.95.05...`, then `curl -#` bars), or
-//! any other `curl -#` bar the wrapped command prints.
+//! any other `curl -#` bar the wrapped command prints; and `stdgames run`
+//! installing the game and its packages first.
 //!
 //! Pure: [`Activity::line`] reads one line and says what changed.
 
@@ -34,6 +35,11 @@ impl Activity {
     /// Reads one line (without its end) and updates the activity.
     pub fn line(&mut self, text: &str) -> Seen {
         let text = text.trim();
+        if let Some((names, progress)) = install_line(text) {
+            self.label = format!("{INSTALL}{names}");
+            self.progress = progress;
+            return Seen::Progress;
+        }
         if let Some(bar) = curl_bar(text) {
             if !self.active() {
                 "Downloading".clone_into(&mut self.label);
@@ -78,9 +84,9 @@ impl Activity {
             *self = Self::default();
             return Seen::Step;
         }
-        // Another line after a bare `curl -#` bar: that download is over.
-        // Conty's own steps end with their own lines above.
-        if self.label == "Downloading" {
+        // Another line after a bare `curl -#` bar or an install: that
+        // download is over. Conty's own steps end with their own lines above.
+        if self.label == "Downloading" || self.label.starts_with(INSTALL) {
             *self = Self::default();
         }
         // The copy prints nothing when it is done: the next line ends it.
@@ -89,6 +95,21 @@ impl Activity {
         }
         Seen::Other
     }
+}
+
+/// The label of an install, before the names.
+const INSTALL: &str = "Downloading files: ";
+
+/// `downloading repo + proton-1: 34% (1.2 GB / 3.5 GB, 30.1 MB/s)`, or
+/// `...: checking` while the size is unknown, as `stdgames run` prints it.
+fn install_line(text: &str) -> Option<(&str, Option<f32>)> {
+    let (names, state) = text.strip_prefix("downloading ")?.split_once(": ")?;
+    if state == "checking" {
+        return Some((names, None));
+    }
+    let (percent, _) = state.split_once("% (")?;
+    let percent: f32 = percent.parse().ok()?;
+    Some((names, Some((percent / 100.0).clamp(0.0, 1.0))))
 }
 
 /// A `curl -#` progress bar.
@@ -175,6 +196,24 @@ mod tests {
         assert_eq!(a.progress, Some(0.5));
         assert_eq!(a.line("game: started"), Seen::Other);
         assert!(!a.active());
+    }
+
+    #[test]
+    fn an_install_before_the_game_is_a_download() {
+        let mut a = Activity::default();
+        assert_eq!(
+            a.line("downloading repo + proton-1: checking"),
+            Seen::Progress
+        );
+        assert_eq!(a.label, "Downloading files: repo + proton-1");
+        assert_eq!(a.progress, None);
+        let line = "downloading repo: 34% (1.2 GB / 3.5 GB, 30.1 MB/s)";
+        assert_eq!(a.line(line), Seen::Progress);
+        assert_eq!(a.label, "Downloading files: repo");
+        assert_eq!(a.progress, Some(0.34));
+        assert_eq!(a.line("launching repo (steam)"), Seen::Other);
+        assert!(!a.active());
+        assert_eq!(a.line("downloading something else"), Seen::Other);
     }
 
     #[test]
