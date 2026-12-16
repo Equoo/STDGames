@@ -166,8 +166,6 @@ struct Actions {
     /// Quit asked while a game runs: the launcher ends with the game.
     quitting: bool,
     login: Option<LoginRun>,
-    /// The token being saved.
-    token: Option<u64>,
     task: Option<Task>,
     task_log: Log,
     /// A client starts or stops.
@@ -180,7 +178,7 @@ struct Actions {
     storages: StorageReport,
     installed: Vec<InstalledGame>,
     game: Game,
-    /// The last id given to a task, a login or a token.
+    /// The last id given to a task or a login.
     ids: u64,
 }
 
@@ -253,7 +251,6 @@ pub fn install(ui: &AppWindow) {
             activity: Activity::default(),
             quitting: false,
             login: None,
-            token: None,
             task: None,
             task_log: Log::default(),
             client_busy: false,
@@ -376,19 +373,6 @@ pub fn install(ui: &AppWindow) {
                     Ok(lines)
                 },
             );
-        });
-    });
-    rt.on_save_token(|token| {
-        let token = Zeroizing::new(token.trim().to_owned());
-        with(|a, ui| a.save_token(ui, token));
-    });
-    rt.on_close_token(|| {
-        with(|a, ui| {
-            a.token = None;
-            let rt = ui.global::<Rt>();
-            rt.set_token_open(false);
-            rt.set_token_phase("form".into());
-            rt.set_token_message(SharedString::new());
         });
     });
     rt.on_refresh_settings(|| with(|a, _| a.refresh_settings()));
@@ -1011,47 +995,6 @@ impl Actions {
             Err(failure) => self.login_failed(ui, &failure),
         }
         self.refresh_log(ui);
-    }
-
-    fn save_token(&mut self, ui: &AppWindow, token: Zeroizing<String>) {
-        let rt = ui.global::<Rt>();
-        if token.is_empty() {
-            rt.set_token_phase("error".into());
-            rt.set_token_message("Paste the token first.".into());
-            return;
-        }
-        if self.token.is_some() {
-            return;
-        }
-        rt.set_token_phase("working".into());
-        rt.set_token_message("Saving…".into());
-        let id = self.next_id();
-        self.token = Some(id);
-        background(
-            &self.runtime,
-            // The token is wiped when the closure drops it, right after.
-            move |runtime| runtime.set_token(&token),
-            move |a, ui, result| {
-                let open = a.token == Some(id);
-                let rt = ui.global::<Rt>();
-                match flat(result) {
-                    Ok(_) => {
-                        rt.set_downloads_message("Download token saved.".into());
-                        if open {
-                            a.token = None;
-                            rt.set_token_open(false);
-                            rt.set_token_phase("form".into());
-                        }
-                    }
-                    Err(error) if open => {
-                        a.token = None;
-                        rt.set_token_phase("error".into());
-                        rt.set_token_message(error.into());
-                    }
-                    Err(_) => {}
-                }
-            },
-        );
     }
 
     /// Install, update or uninstall the open game.

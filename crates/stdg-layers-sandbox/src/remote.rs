@@ -24,7 +24,8 @@ pub struct RemoteMount {
     pub source: String,
     /// SSH port.
     pub port: u16,
-    /// Private key; `None` leaves it to ssh.
+    /// Private key, for a server asking for one (Gamefs does not); `None`
+    /// leaves it to ssh.
     pub identity: Option<PathBuf>,
     /// ssh's known hosts. Given explicitly: inside a user namespace ssh runs
     /// as root and would look under `/root`.
@@ -74,7 +75,7 @@ impl RemoteMount {
     ///
     /// # Errors
     ///
-    /// sshfs could not run, or failed (server down, key refused, ...).
+    /// sshfs could not run, or failed (server down, IP address not allowed, ...).
     pub fn mount_on_host(&self, sshfs: &Path) -> Result<(), String> {
         if self.is_mounted() {
             return Ok(());
@@ -118,7 +119,7 @@ impl RemoteMount {
             format!("[{host}]:{}", self.port)
         };
         format!(
-            "server down, key refused, or a server reinstalled with a new host key: \
+            "server down, this machine's IP address not allowed there, or a server reinstalled with a new host key: \
              check with ssh, and forget the old key with `ssh-keygen -R '{entry}'`"
         )
     }

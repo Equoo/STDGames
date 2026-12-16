@@ -1,7 +1,7 @@
 // POC: the STDGames launcher in Slint, after the art direction's v2 mockups, dark and light.
 
 import { Theme, Store, GameItem, GameDetail, Chip, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
-import { LogOverlay, LoginDialog, TokenDialog, UninstallDialog, DownloadToast } from "runtime.slint";
+import { LogOverlay, LoginDialog, UninstallDialog, DownloadToast } from "runtime.slint";
 import { NavTab, NavMetrics } from "widgets.slint";
 import { Backdrop, BackdropMetrics } from "backdrop.slint";
 import { LogoMark } from "logo.slint";
@@ -304,10 +304,6 @@ export component AppWindow inherits Window {
         height: root.height;
     }
     if Rt.uninstall-open: UninstallDialog {
-        width: root.width;
-        height: root.height;
-    }
-    if Rt.token-open: TokenDialog {
         width: root.width;
         height: root.height;
     }

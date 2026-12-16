@@ -24,7 +24,7 @@ slint = { version = "1.19.1", default-features = false, features = [
 i-slint-renderer-skia = { version = "=1.19.1", default-features = false }
 png = "0.18"
 anyhow.workspace = true
-# Wipes our copies of the Steam password and the download token.
+# Wipes our copies of the Steam password.
 zeroize = "1"
 libc.workspace = true
 serde.workspace = true

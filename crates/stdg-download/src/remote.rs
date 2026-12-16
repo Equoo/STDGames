@@ -49,7 +49,6 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Clone)]
 pub struct Remote {
     server: String,
-    token: String,
     agent: Agent,
 }
 
@@ -62,18 +61,17 @@ impl std::fmt::Debug for Remote {
 }
 
 impl Remote {
-    /// The server at `server` (e.g. `https://games.example.org`), with
-    /// `token`, trusting Mozilla's roots only.
-    pub fn new(server: &str, token: &str) -> Self {
-        Self::with_agent(server, token, stdg_net::http_agent(TIMEOUT, &[]))
+    /// The server at `server` (e.g. `https://games.example.org`),
+    /// trusting Mozilla's roots only.
+    pub fn new(server: &str) -> Self {
+        Self::with_agent(server, stdg_net::http_agent(TIMEOUT, &[]))
     }
 
     /// [`Remote::new`] through `agent`, e.g. one trusting a LAN CA
     /// ([`stdg_net::http_agent`]).
-    pub fn with_agent(server: &str, token: &str, agent: Agent) -> Self {
+    pub fn with_agent(server: &str, agent: Agent) -> Self {
         Self {
             server: server.trim_end_matches('/').to_string(),
-            token: token.trim().to_string(),
             agent,
         }
     }
@@ -99,7 +97,6 @@ impl Remote {
         let mut resp = self
             .agent
             .get(url)
-            .header("Authorization", &format!("Bearer {}", self.token))
             .call()
             .map_err(|e| Error::Http(format!("{url}: {e}")))?;
         match resp.status().as_u16() {
@@ -109,13 +106,18 @@ impl Remote {
                 .limit(64 << 20)
                 .read_to_vec()
                 .map_err(|e| Error::Http(format!("{url}: {e}"))),
-            401 => Err(Error::Unauthorized),
+            403 => {
+                // gamefetch answers with the address it saw; a proxy may not.
+                let body = resp.body_mut().with_config().limit(1 << 10);
+                let ip = body.read_to_string().ok();
+                Err(Error::Forbidden(ip.and_then(|ip| ip.trim().parse().ok())))
+            }
             404 => Err(Error::NotFound(what.to_string())),
             code => Err(Error::Http(format!("{url}: HTTP {code}"))),
         }
     }
 
-    /// The games this token may download: `(game, latest version, size)`.
+    /// The games on the server: `(game, latest version, size)`.
     pub fn games(&self) -> Result<Vec<(String, String, u64)>, Error> {
         #[derive(Deserialize)]
         struct Entry {

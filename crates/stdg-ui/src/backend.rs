@@ -6,7 +6,7 @@
 //! Every method blocks: [`crate::actions`] calls them on worker threads.
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex, PoisonError, atomic::AtomicBool},
 };
 
@@ -41,8 +41,6 @@ pub trait Runtime: Send + Sync {
     fn installed_games(&self) -> anyhow::Result<Vec<InstalledGame>>;
     /// `downloads::list` (asks the game server).
     fn server_games(&self) -> anyhow::Result<Vec<ServerGame>>;
-    /// `downloads::set_token`.
-    fn set_token(&self, token: &str) -> anyhow::Result<PathBuf>;
     /// `downloads::install` of the game config `game`.
     fn install(
         &self,
@@ -182,10 +180,6 @@ impl Runtime for Api {
 
     fn server_games(&self) -> anyhow::Result<Vec<ServerGame>> {
         downloads::list()
-    }
-
-    fn set_token(&self, token: &str) -> anyhow::Result<PathBuf> {
-        downloads::set_token(token)
     }
 
     fn install(

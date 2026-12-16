@@ -1,5 +1,4 @@
-//! Games from the game server: the download token, what is installed, what
-//! the server has, and installing, updating and removing games.
+//! Games from the game server: what is installed, what the server has, and installing, updating and removing games.
 //!
 //! Settings come from `[download]` of `defaults/global.toml`. A game config
 //! downloads with `install = { game = "<server id>" }`; functions taking a
@@ -34,7 +33,7 @@
 //! # Ok::<(), anyhow::Error>(())
 //! ```
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -60,8 +59,6 @@ pub struct Downloads {
     /// CAs trusted for the game server on top of Mozilla's roots: `ca_file`,
     /// else `$STDG_SERVER_CA`.
     pub ca_file: Option<PathBuf>,
-    /// The file keeping the download token.
-    pub token_file: PathBuf,
     /// Installs go to `<dir>/<server id>/`.
     pub dir: PathBuf,
     /// LAN peers asked before the game server, when on.
@@ -81,7 +78,7 @@ pub struct InstalledGame {
     pub dir: PathBuf,
 }
 
-/// A game the token may download.
+/// A game on the game server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerGame {
     /// The game's server id.
@@ -215,7 +212,6 @@ impl Downloads {
                 .map(|f| expand("ca_file", f).map(PathBuf::from))
                 .transpose()?
                 .or_else(stdg_net::server_ca_path),
-            token_file: PathBuf::from(expand("token_file", &d.token_file)?),
             dir: PathBuf::from(expand("dir", &d.dir)?),
             lan: d.lan.enabled.then(|| LanConfig {
                 port: d.lan.port,
@@ -224,7 +220,7 @@ impl Downloads {
         })
     }
 
-    /// The game server, with the kept token. Its URL must be `https://`
+    /// The game server. Its URL must be `https://`
     /// ([`stdg_net::HttpPolicy::from_env`]); `ca_file` is trusted too.
     pub fn remote(&self) -> anyhow::Result<Remote> {
         let server = self
@@ -237,23 +233,8 @@ impl Downloads {
             Some(path) => stdg_net::load_ca(path, "[download] ca_file (default $STDG_SERVER_CA)")?,
             None => Vec::new(),
         };
-        let token = std::fs::read_to_string(&self.token_file).with_context(|| {
-            format!(
-                "no download token in {}; run `stdgames download token`",
-                self.token_file.display()
-            )
-        })?;
         let agent = stdg_net::http_agent(stdg_download::TIMEOUT, &ca);
-        Ok(Remote::with_agent(server.as_str(), &token, agent))
-    }
-
-    /// Keeps `token` (trimmed) in the token file, readable by this user only.
-    pub fn set_token(&self, token: &str) -> anyhow::Result<&Path> {
-        if token.trim().is_empty() {
-            bail!("empty token");
-        }
-        save_private(&self.token_file, token.trim())?;
-        Ok(&self.token_file)
+        Ok(Remote::with_agent(server.as_str(), agent))
     }
 
     /// The server ids of the installed games, sorted.
@@ -297,7 +278,7 @@ impl Downloads {
             .filter_map(|game| self.installed(&game).transpose()))
     }
 
-    /// The games `remote` lets the token download (asked once), each with its
+    /// The games on `remote` (asked once), each with its
     /// state here, read one by one like [`Downloads::status`].
     pub fn server_games(
         &self,
@@ -440,18 +421,12 @@ pub fn require_install_id(game_id: &str) -> anyhow::Result<String> {
         .with_context(|| format!("`{game_id}` has no `install = {{ game = \"...\" }}`"))
 }
 
-/// Keeps the download token, for later installs; returns the token file.
-pub fn set_token(token: &str) -> anyhow::Result<PathBuf> {
-    let downloads = Downloads::load()?;
-    downloads.set_token(token).map(Path::to_path_buf)
-}
-
 /// The installed games; fails on the first one that cannot be read.
 pub fn status() -> anyhow::Result<Vec<InstalledGame>> {
     Downloads::load()?.status()?.collect()
 }
 
-/// The games the token may download, and their state here (asks the server).
+/// The games on the game server, and their state here (asks the server).
 pub fn list() -> anyhow::Result<Vec<ServerGame>> {
     let downloads = Downloads::load()?;
     let remote = downloads.remote()?;
@@ -497,29 +472,10 @@ pub fn uninstall(game_id: &str) -> anyhow::Result<Uninstalled> {
     Ok(Uninstalled { game, removed })
 }
 
-fn save_private(path: &Path, text: &str) -> anyhow::Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-    if let Some(dir) = path.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-        .with_context(|| path.display().to_string())?;
-    f.write_all(text.as_bytes())?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::Path;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
 
@@ -600,7 +556,6 @@ mod tests {
         Downloads {
             server: None,
             ca_file: None,
-            token_file: dir.join("private/token"),
             dir: dir.join("games"),
             lan: None,
         }
@@ -704,18 +659,9 @@ mod tests {
     }
 
     #[test]
-    fn the_token_is_kept_private_and_never_empty() {
-        use std::os::unix::fs::PermissionsExt as _;
+    fn the_game_server_needs_only_a_safe_url() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let d = downloads(tmp.path());
-        assert_eq!(
-            d.set_token("  \n").expect_err("empty").to_string(),
-            "empty token"
-        );
-        let path = d.set_token(" secret\n").expect("saved");
-        assert_eq!(std::fs::read_to_string(path).expect("read"), "secret");
-        let mode = std::fs::metadata(path).expect("meta").permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
         let err = d.remote().expect_err("no server");
         assert!(err.to_string().starts_with("no game server"), "{err}");
         let with_server = Downloads {
@@ -738,9 +684,18 @@ mod tests {
             err.contains("ca_file") && err.contains("absent.crt"),
             "{err}"
         );
-        std::fs::remove_file(&with_server.token_file).expect("rm");
-        let err = with_server.remote().expect_err("no token");
-        assert!(err.to_string().starts_with("no download token in"), "{err}");
+    }
+
+    #[test]
+    fn a_config_still_naming_a_token_file_loads() {
+        let global: stdg_plan::GlobalDefaults = toml::from_str(
+            "[download]\nserver = \"https://games.example.org\"\ntoken_file = \"/old/token\"\n",
+        )
+        .expect("older config");
+        assert_eq!(
+            global.download.server.as_deref(),
+            Some("https://games.example.org")
+        );
     }
 
     #[test]

@@ -274,12 +274,6 @@ export global Rt {
     in property <string> login-phase: "form";
     in property <string> login-message;
 
-    // Game server download token.
-    in-out property <bool> token-open;
-    // "form", "working", "error".
-    in property <string> token-phase: "form";
-    in property <string> token-message;
-
     // Save profiles of the open game; `profile` is the one PLAY uses.
     in property <[Profile]> profiles;
     in-out property <string> profile;
@@ -321,8 +315,6 @@ export global Rt {
     callback logout();
     // "pull" or "push".
     callback cloud(string);
-    callback save-token(string);
-    callback close-token();
     callback refresh-settings();
     callback check-server();
     callback install();

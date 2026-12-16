@@ -1,5 +1,5 @@
 // The runtime's UI pieces: launch notice, action strip, log viewer, Steam
-// login and token dialogs, save profiles and install panels.
+// login dialog, save profiles and install panels.
 
 import { Theme, Store, Rt, LogLine, Profile } from "theme.slint";
 import { SlashButton, ButtonKind, Panel, Eyebrow, Slash, Icon, CutCorner, Selectable } from "widgets.slint";
@@ -355,67 +355,6 @@ export component LoginDialog inherits Modal {
                     } else {
                         Rt.login(root.account, root.password);
                     }
-                }
-            }
-        }
-    }
-}
-
-// `stdgames download token`.
-export component TokenDialog inherits Modal {
-    property <string> token;
-    panel-width: 460px;
-    panel-height: layout.preferred-height;
-    dismissed => {
-        Rt.close-token();
-    }
-    layout := VerticalLayout {
-        padding: 28px;
-        spacing: 14px;
-        Eyebrow {
-            text: "GAME SERVER";
-        }
-
-        Text {
-            text: "Download token";
-            font-size: 20px;
-            font-weight: 600;
-            color: Theme.text;
-        }
-
-        InputBox {
-            placeholder: "Token";
-            secret: true;
-            text <=> root.token;
-            accepted => {
-                Rt.save-token(root.token);
-            }
-        }
-
-        if Rt.token-message != "": Selectable {
-            text: Rt.token-message;
-            font-size: 13px;
-            color: Rt.token-phase == "error" ? (Theme.light ? #A0182E : #FFB3BD) : Theme.text-mid;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            spacing: 10px;
-            alignment: end;
-            SlashButton {
-                text: "Cancel";
-                has-icon: false;
-                clicked => {
-                    Rt.close-token();
-                }
-            }
-
-            SlashButton {
-                kind: ButtonKind.secondary;
-                text: Rt.token-phase == "working" ? "Saving…" : "Save token";
-                has-icon: false;
-                enabled: Rt.token-phase != "working";
-                clicked => {
-                    Rt.save-token(root.token);
                 }
             }
         }

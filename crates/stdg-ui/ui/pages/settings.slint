@@ -607,17 +607,6 @@ component DownloadsPanel inherits Panel {
                     Rt.check-server();
                 }
             }
-
-            SlashButton {
-                text: "Token";
-                icon: @image-url("../assets/icons/link.svg");
-                height: 40px;
-                pad-left: 16px;
-                pad-right: 16px;
-                clicked => {
-                    Rt.token-open = true;
-                }
-            }
         }
     }
 }

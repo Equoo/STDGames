@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Download tokens: `stdgames download token`, the UI's Token button and
+  dialog, and `downloads::set_token`. The game server allows IP addresses
+  instead; a refused one is named in the error. `[download] token_file` is
+  ignored.
+
 ### Changed
 
 - The `examples/` configs are only a fallback: example games, clients and

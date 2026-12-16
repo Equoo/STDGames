@@ -8,7 +8,6 @@
 //!   limit. The account `approve` gets a phone approval (confirmed after a
 //!   while), `email` an email code, `slow` an approval that never comes (it
 //!   times out); any other a mobile app code, where `000000` is wrong.
-//! - The download token `bad` is refused.
 //! - A profile named `panic` makes the runtime panic: the UI must survive it.
 //! - `push`: the game has no Steam Cloud.
 
@@ -61,7 +60,6 @@ struct State {
     /// Game → its profiles and the current one.
     profiles: BTreeMap<String, (BTreeSet<String>, String)>,
     account: Option<String>,
-    token: bool,
 }
 
 /// The fake runtime; its paths are under `root` (never written).
@@ -278,15 +276,6 @@ impl Runtime for Fake {
             },
         })
         .collect())
-    }
-
-    fn set_token(&self, token: &str) -> anyhow::Result<PathBuf> {
-        sleep(200);
-        if token == "bad" {
-            bail!("the game server refused the token: 401 Unauthorized");
-        }
-        self.state().token = true;
-        Ok(self.root.join("download-token"))
     }
 
     fn install(

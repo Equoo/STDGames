@@ -20,8 +20,11 @@ With an [STDGames server](server.md), its `defaults/global.toml` sets
 `STDG_ALLOW_HTTP=1`). A game server with its own CA needs it trusted:
 `ca_file = "/path/root.crt"` (PEM), else `$STDG_SERVER_CA` is used.
 
+There is nothing to log in to: the game server checks the machine's IP address.
+One it does not allow gets an error naming the address; give it to the server's
+admin (`STDG_ALLOWED_IP` in `deploy/`).
+
 ```sh
-stdgames download token        # paste your token, once
 stdgames install --game repo
 stdgames update
 ```
@@ -46,11 +49,14 @@ mounted read-only over sshfs:
 remote = "remote"
 [storage.remote]
 candidates = ["/goinfre/${env:USER}/stdgames-remote"]
-sshfs = { host = "games.example.org", user = "std", identity = "~/.ssh/id_ed25519" }
+sshfs = { host = "games.example.org", port = 2222, user = "std" }
 
 # games/repo.toml
 install = { game = "repo", remote = true }
 ```
+
+Like downloads, Gamefs lets allowed IP addresses in without a
+key. For another SSH server, add `identity = "~/.ssh/id_ed25519"`.
 
 ```sh
 stdgames run --game repo --mode steam --remote

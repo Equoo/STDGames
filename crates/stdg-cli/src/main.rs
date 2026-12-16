@@ -121,7 +121,7 @@ enum Command {
         #[arg(long, help = GAME_HELP)]
         game: String,
     },
-    /// The game server: token, available games, installed games.
+    /// The game server: available games, installed games.
     Download {
         #[command(subcommand)]
         command: download::DownloadCommand,

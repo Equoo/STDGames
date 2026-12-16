@@ -9,6 +9,7 @@ pub use install::{
 };
 pub use remote::{GameIndex, Release, Remote, Source, TIMEOUT};
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 /// A failure installing a game.
@@ -17,11 +18,15 @@ pub enum Error {
     /// The game server could not be reached or answered badly.
     #[error("{0}")]
     Http(String),
-    /// The token was refused.
-    #[error("the game server refused the download token")]
-    Unauthorized,
-    /// The game is not on the server, or not for this token.
-    #[error("{0}: not on the game server, or not allowed for this token")]
+    /// The game server does not allow this machine's address, given as the
+    /// server saw it when it said so.
+    #[error(
+        "the game server does not allow this IP address{}; ask its admin to add it",
+        .0.map(|ip| format!(" ({ip})")).unwrap_or_default()
+    )]
+    Forbidden(Option<IpAddr>),
+    /// The game is not on the server.
+    #[error("{0}: not on the game server")]
     NotFound(String),
     /// Bad data, from the server or on disk.
     #[error(transparent)]

@@ -41,7 +41,7 @@ pub struct SshfsSpec {
     /// Remote dir; empty is the login's start dir.
     #[serde(default)]
     pub path: String,
-    /// Private key; `~` and `${env:...}` are expanded.
+    /// Private key, for a server asking for one (Gamefs does not); `~` and `${env:...}` are expanded.
     pub identity: Option<String>,
 }
 

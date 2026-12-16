@@ -8,7 +8,7 @@
 //! - [`storage`]: where each `[storage.NAME]` is and how much is used there;
 //! - [`clients`]: start, stop and watch the clients games need (Steam,
 //!   emulators...);
-//! - [`downloads`]: the game server: token, installed and available games,
+//! - [`downloads`]: the game server: installed and available games,
 //!   install, update, uninstall;
 //! - [`saves`]: a game's save profiles;
 //! - [`steam`]: the Steam login and Steam Cloud syncs.

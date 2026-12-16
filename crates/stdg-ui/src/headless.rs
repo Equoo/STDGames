@@ -819,7 +819,7 @@ pub fn run_round7(dir: &Path) -> anyhow::Result<()> {
 }
 
 /// Round 6: the runtime wiring (launch, stop, failure and log, Steam login,
-/// token, saves, install, cloud, downloads, clients, storages), now against
+/// saves, install, cloud, downloads, clients, storages), now against
 /// the fake runtime and the stub CLI for launches.
 pub fn run_runtime(dir: &Path) -> anyhow::Result<()> {
     let dir = std::path::absolute(dir)?;
@@ -879,12 +879,6 @@ pub fn run_runtime(dir: &Path) -> anyhow::Result<()> {
         rt.get_steam_account()
     ));
     shot("settings-steam-connected")?;
-    rt.set_token_open(true);
-    advance(300);
-    shot("token-dialog")?;
-    rt.invoke_save_token("s3cret-token".into());
-    wait_for(&ui, 4000, |ui| !ui.global::<Rt>().get_token_open());
-    say(&format!("token: {}", rt.get_downloads_message()));
 
     // The game page: Balatro, with an install section.
     let open = |name: &str| {
@@ -979,7 +973,7 @@ pub fn run_runtime(dir: &Path) -> anyhow::Result<()> {
 /// states keep their names, size and order, so their images compare; the new
 /// ones are in between: client stop and a terminal client, every login step
 /// (rate limit, wrong code, checking, phone approval, email code, closing,
-/// time-out, logout), a refused token, the install log, cancel and resume,
+/// time-out, logout), the install log, cancel and resume,
 /// update, a panicking runtime, Steam Cloud pull and cancel, uninstall.
 pub fn run_round10(dir: &Path) -> anyhow::Result<()> {
     let dir = std::path::absolute(dir)?;
@@ -1095,20 +1089,6 @@ pub fn run_round10(dir: &Path) -> anyhow::Result<()> {
     rt.invoke_guard("123456".into());
     wait_for(&ui, 4000, |ui| ui.global::<Rt>().get_steam_connected());
     rt.invoke_close_login();
-
-    // The download token: refused, then kept.
-    rt.set_token_open(true);
-    advance(300);
-    shot("token-dialog")?;
-    rt.invoke_save_token("bad".into());
-    wait_for(&ui, 3000, |ui| {
-        ui.global::<Rt>().get_token_phase() == "error"
-    });
-    say(&format!("token refused: {}", rt.get_token_message()));
-    shot("token-error")?;
-    rt.invoke_save_token("s3cret-token".into());
-    wait_for(&ui, 4000, |ui| !ui.global::<Rt>().get_token_open());
-    say(&format!("token: {}", rt.get_downloads_message()));
 
     // Clients: stop, and one that needs a terminal.
     rt.invoke_client_stop("retroarch".into());

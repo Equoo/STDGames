@@ -13,13 +13,10 @@ use stdg_launcher::downloads::{
     self, Downloads, InstallEvent, InstallOutcome, InstallProgress, InstallReport, LocalState,
 };
 use stdg_launcher::storage::human;
-use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Copy, Subcommand)]
 pub(crate) enum DownloadCommand {
-    /// Save the game server's download token (asked, not echoed).
-    Token,
-    /// List the games the token may download, and which are installed.
+    /// List the games on the game server, and which are installed.
     List,
     /// The installed games, their versions and folders.
     Status,
@@ -169,11 +166,6 @@ pub(crate) fn uninstall_command(game_id: &str) -> anyhow::Result<()> {
 pub(crate) fn run(command: DownloadCommand) -> anyhow::Result<()> {
     let d = Downloads::load()?;
     match command {
-        DownloadCommand::Token => {
-            let token = Zeroizing::new(rpassword::prompt_password("Download token: ")?);
-            let path = d.set_token(&token)?;
-            println!("token kept in {}", path.display());
-        }
         DownloadCommand::List => {
             for game in d.server_games(&d.remote()?)? {
                 let game = game?;

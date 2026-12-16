@@ -43,9 +43,9 @@ pub struct DownloadConfig {
     /// PEM file of CAs trusted for `server` on top of Mozilla's roots (a LAN
     /// server with its own CA). Default: `$STDG_SERVER_CA`.
     pub ca_file: Option<String>,
-    /// File holding the download token.
-    #[serde(default = "default_token_file")]
-    pub token_file: String,
+    /// Ignored: downloads need no token any more. Still read, so configs that
+    /// set it keep loading.
+    pub token_file: Option<String>,
     /// Installs go to `<dir>/<game>/`.
     #[serde(default = "default_install_dir")]
     pub dir: String,
@@ -91,10 +91,6 @@ impl Default for LanSettings {
     }
 }
 
-fn default_token_file() -> String {
-    "${storage.data}/download/token".to_string()
-}
-
 fn default_install_dir() -> String {
     "${storage.scratch}/games".to_string()
 }
@@ -104,7 +100,7 @@ impl Default for DownloadConfig {
         Self {
             server: None,
             ca_file: None,
-            token_file: default_token_file(),
+            token_file: None,
             dir: default_install_dir(),
             lan: LanSettings::default(),
             remote: None,

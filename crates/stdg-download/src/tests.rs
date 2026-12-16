@@ -339,3 +339,46 @@ fn a_second_machine_installs_from_the_first_over_the_lan() {
     install(&c, "demo", &source, 2, &Progress::default()).expect("install c");
     assert_eq!(server.fetched.load(Ordering::SeqCst), unique);
 }
+
+/// Answers one request with `response`; returns the server's URL and, once
+/// asked, the request.
+fn answer_once(response: &'static str) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let request = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let head: Vec<String> = BufReader::new(&stream)
+            .lines()
+            .map(|line| line.expect("line"))
+            .take_while(|line| !line.is_empty())
+            .collect();
+        stream.write_all(response.as_bytes()).expect("answer");
+        head.join("\n")
+    });
+    (url, request)
+}
+
+#[test]
+fn games_are_asked_without_a_token() {
+    let (url, request) = answer_once("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]");
+    let games = crate::Remote::new(&url).games().expect("games");
+    assert_eq!(games.len(), 0);
+    let request = request.join().expect("request").to_ascii_lowercase();
+    assert!(request.starts_with("get /v1/games "), "{request}");
+    assert!(!request.contains("authorization"), "{request}");
+}
+
+#[test]
+fn a_refused_address_is_named() {
+    let (url, _) = answer_once("HTTP/1.1 403 Forbidden\r\nContent-Length: 11\r\n\r\n203.0.113.7");
+    let err = crate::Remote::new(&url).games().expect_err("refused");
+    assert_eq!(
+        err.to_string(),
+        "the game server does not allow this IP address (203.0.113.7); ask its admin to add it"
+    );
+    // A proxy's own page names no address.
+    let (url, _) = answer_once("HTTP/1.1 403 Forbidden\r\nContent-Length: 4\r\n\r\nnope");
+    let err = crate::Remote::new(&url).games().expect_err("refused");
+    assert!(matches!(err, crate::Error::Forbidden(None)), "{err}");
+}
