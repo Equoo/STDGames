@@ -5365,6 +5365,7 @@ dependencies = [
  "slint-build",
  "stdg-core",
  "stdg-launcher",
+ "tempfile",
  "toml",
  "ureq",
  "zeroize",

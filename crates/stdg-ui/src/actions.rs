@@ -505,8 +505,11 @@ pub fn game_opened(id: &str, install_id: &str, remote: bool, raw_location: &str)
         a.show_install(ui);
         if !same {
             ui.global::<Rt>().set_profile(SharedString::new());
-            if a.task.is_none() {
-                let rt = ui.global::<Rt>();
+            let rt = ui.global::<Rt>();
+            // An install's end stays in the toast until seen or closed.
+            let in_toast = matches!(rt.get_task_kind().as_str(), "install" | "update")
+                && !rt.get_task_toast_closed();
+            if a.task.is_none() && !in_toast {
                 rt.set_task_state(SharedString::new());
                 rt.set_task_label(SharedString::new());
             }
@@ -692,6 +695,12 @@ impl Actions {
         self.activity = Activity::default();
         let rt = ui.global::<Rt>();
         rt.set_run_game(id.as_str().into());
+        rt.set_run_name(store.get_detail().item.name);
+        rt.set_run_toast_closed(false);
+        if self.task.is_none() {
+            // An old action's error would hide this launch's.
+            rt.set_task_state(SharedString::new());
+        }
         rt.set_run_state("launching".into());
         rt.set_run_message(SharedString::new());
         store.set_running(true);
@@ -1061,7 +1070,10 @@ impl Actions {
         self.task_log.push(header, false);
         let rt = ui.global::<Rt>();
         rt.set_task_state("running".into());
-        rt.set_task_game(ui.global::<Store>().get_detail().item.id);
+        let item = ui.global::<Store>().get_detail().item;
+        rt.set_task_game(item.id);
+        rt.set_task_name(item.name);
+        rt.set_task_toast_closed(false);
         rt.set_task_label(format!("{label}…").into());
         rt.set_task_progress(-1.0);
         rt.set_task_kind(kind.into());
@@ -1118,12 +1130,12 @@ impl Actions {
                 let error = format!("{error:#}");
                 self.task_log.push(&format!("ERROR {error}"), true);
                 rt.set_task_state("error".into());
-                rt.set_task_label(format!("{label}: {error}").into());
+                rt.set_task_label(format!("{label} failed: {error}").into());
             }
             Err(panic) => {
                 self.task_log.push(&panic, true);
                 rt.set_task_state("error".into());
-                rt.set_task_label(format!("{label}: {panic}").into());
+                rt.set_task_label(format!("{label} failed: {panic}").into());
             }
         }
         // Logout, Steam Cloud: the Steam state may have changed.

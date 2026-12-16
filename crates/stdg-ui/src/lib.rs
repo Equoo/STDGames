@@ -7,7 +7,7 @@
 //! `--media-snapshots DIR` checks the game page's media against the server in
 //! `$STDG_SERVER` (downloads, ffmpeg playback, clicks and keys);
 //! `--select-snapshots DIR` drags a selection over the log viewer;
-//! `--download-snapshots DIR` shows the download indicator and the close
+//! `--download-snapshots DIR` checks what the toast says and the close
 //! button's setting.
 //!
 //! Env: `STDG_POC_AUTOSCROLL=1` scrolls and toggles the sidebar on its own,

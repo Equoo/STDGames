@@ -71,7 +71,7 @@ export component RunNotice inherits Rectangle {
         : root.run == "running" ? "Running"
         : root.run == "stopping" ? "Stopping… (click STOP again to kill)"
         : root.task == "running" ? (Rt.task-progress >= 0 ? root.verb + " · \{round(Rt.task-progress * 100)} %" + (Rt.task-amounts != "" ? " · " + Rt.task-amounts : "") : root.verb + "…")
-        : root.task == "error" ? root.verb + " failed · see Log"
+        : root.task == "error" ? Rt.task-label
         : root.task == "cancelled" ? (Rt.task-kind == "update" ? "Update cancelled · UPDATE resumes where it stopped" : "Install cancelled · INSTALL resumes where it stopped")
         : root.run == "error" ? "Failed: \{Rt.run-message}"
         : root.here && Rt.run-message != "" ? Rt.run-message
@@ -125,7 +125,8 @@ export component RunNotice inherits Rectangle {
     }
 }
 
-// The open game's current action (cloud, install, saves): label, progress, log.
+// The open game's cloud or saves action: label, progress, log. Installs are
+// in the notice.
 export component ActivityStrip inherits Rectangle {
     property <color> tone: Rt.task-state == "error" ? #F05A6E : Rt.task-state == "ok" ? #4ADE80 : Rt.task-state == "cancelled" ? Theme.text-muted : #5BA9DB;
     visible: Rt.task-state != "" && Rt.task-game == Store.detail.item.id;
@@ -532,29 +533,38 @@ export component UninstallDialog inherits Modal {
     }
 }
 
-// What downloads, from every page, bottom right: a launch's own downloads
-// (Conty fetching the NVIDIA driver) first, else an install or update.
-// A click opens its log.
-export component DownloadToast inherits Rectangle {
-    property <bool> launch: Rt.run-activity != "" && (Rt.run-state == "launching" || Rt.run-state == "running");
-    property <bool> install: Rt.task-state == "running" && (Rt.task-kind == "install" || Rt.task-kind == "update");
-    // Hidden on the game page of what it is about: the page shows it already.
-    in property <bool> page-is-game;
-    property <bool> on-its-page: root.page-is-game && Store.detail.item.id == (root.launch ? Rt.run-game : Rt.task-game);
-    out property <bool> shown: (root.launch || root.install) && !root.on-its-page;
-    property <float> progress: root.launch ? Rt.run-progress : Rt.task-progress;
-    property <string> label: root.launch ? Rt.run-activity : Rt.task-game + " · " + (Rt.task-label == "" ? "Downloading…" : Rt.task-label);
+// One card of the toast: a click opens the game's page, "Log" its log.
+component ToastCard inherits Rectangle {
+    in property <bool> shown;
+    in property <string> name;
+    in property <string> label;
+    in property <color> tone;
+    in property <color> text-tone: Theme.text-mid;
+    // A bar under the text: filled to `progress`, sliding while it is < 0.
+    in property <bool> busy;
+    in property <float> progress: -1;
+    // Nothing goes on anymore: it can be closed.
+    in property <bool> closable;
+    callback opened();
+    callback log();
+    callback closed();
     width: 420px;
-    height: inner.preferred-height;
-    opacity: root.shown ? 1 : 0;
-    animate opacity { duration: 200ms; }
+    height: root.shown ? inner.preferred-height : 0px;
+    visible: root.shown;
     border-radius: 6px;
     background: Theme.bg.with-alpha(0.92);
     border-width: 1px;
-    border-color: #F2B544.with-alpha(0.35);
+    border-color: root.tone.with-alpha(0.35);
     drop-shadow-blur: 18px;
     drop-shadow-color: #000000.with-alpha(0.35);
     clip: true;
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.opened();
+        }
+    }
 
     inner := VerticalLayout {
         padding-left: 16px;
@@ -563,31 +573,68 @@ export component DownloadToast inherits Rectangle {
         padding-bottom: 12px;
         spacing: 8px;
         HorizontalLayout {
-            spacing: 10px;
-            Icon {
-                source: @image-url("assets/icons/cloud-down.svg");
-                size: 16px;
+            spacing: 12px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
                 y: (parent.height - self.height) / 2;
-                colorize: #F2B544;
+                border-radius: 4px;
+                background: root.tone;
             }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.name;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.label;
+                    font-size: 13px;
+                    color: root.text-tone;
+                    overflow: elide;
+                }
+            }
+
             Text {
-                text: root.label;
+                text: "Log";
                 font-size: 13px;
                 font-weight: 600;
-                color: Theme.text;
-                overflow: elide;
+                color: Theme.link;
                 vertical-alignment: center;
-                horizontal-stretch: 1;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.log();
+                    }
+                }
             }
-            Text {
-                text: root.progress >= 0 ? "\{round(root.progress * 100)} %" : "";
-                font-size: 13px;
-                color: Theme.warn-text;
-                vertical-alignment: center;
+
+            if root.closable: Rectangle {
+                width: 20px;
+                Icon {
+                    source: @image-url("assets/icons/close.svg");
+                    size: 14px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.text-mid;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.closed();
+                    }
+                }
             }
         }
-        // The bar: filled to the progress, or a block sliding while unknown.
-        Rectangle {
+
+        if root.busy: Rectangle {
             height: 4px;
             border-radius: 2px;
             background: Theme.ink.with-alpha(0.10);
@@ -596,7 +643,7 @@ export component DownloadToast inherits Rectangle {
                 x: 0;
                 width: parent.width * clamp(root.progress, 0, 1);
                 border-radius: 2px;
-                background: #F2B544;
+                background: root.tone;
                 animate width { duration: 200ms; }
             }
             if root.progress < 0 && root.shown: Rectangle {
@@ -604,16 +651,84 @@ export component DownloadToast inherits Rectangle {
                 width: parent.width * 0.3;
                 x: (parent.width + self.width) * self.t - self.width;
                 border-radius: 2px;
-                background: #F2B544;
+                background: root.tone;
             }
         }
     }
+}
 
-    TouchArea {
-        enabled: root.shown;
-        mouse-cursor: pointer;
-        clicked => {
-            Rt.show-log(root.launch ? "run" : "task");
+// What goes on, from every page, bottom right: the launch (starting, running,
+// failed) and the install or update. Each is hidden on its own game's page,
+// which says it already.
+export component ActivityToast inherits Rectangle {
+    in property <bool> page-is-game;
+    out property <bool> run-shown: run.shown;
+    out property <bool> task-shown: task.shown;
+    property <bool> run-active: Rt.run-state == "launching" || Rt.run-state == "running" || Rt.run-state == "stopping";
+    property <bool> run-failed: Rt.run-state == "error";
+    property <bool> run-here: root.page-is-game && Store.detail.item.id == Rt.run-game;
+    property <bool> setup: Rt.run-activity != "" && (Rt.run-state == "launching" || Rt.run-state == "running");
+    property <bool> task-kind-ok: Rt.task-kind == "install" || Rt.task-kind == "update";
+    property <bool> task-active: root.task-kind-ok && Rt.task-state == "running";
+    property <bool> task-ended: root.task-kind-ok && (Rt.task-state == "ok" || Rt.task-state == "error");
+    property <bool> task-here: root.page-is-game && Store.detail.item.id == Rt.task-game;
+    // An end seen on the game's page is not told again elsewhere.
+    property <bool> run-seen: root.run-failed && root.run-here;
+    changed run-seen => {
+        if root.run-seen {
+            Rt.run-toast-closed = true;
+        }
+    }
+    property <bool> task-seen: root.task-ended && root.task-here;
+    changed task-seen => {
+        if root.task-seen {
+            Rt.task-toast-closed = true;
+        }
+    }
+    width: 420px;
+    height: run.height + (run.shown && task.shown ? 12px : 0px) + task.height;
+
+    task := ToastCard {
+        y: 0;
+        shown: !root.task-here && (root.task-active || (root.task-ended && !Rt.task-toast-closed));
+        name: Rt.task-name;
+        label: root.task-active && Rt.task-progress >= 0 ? Rt.task-label + " \{round(Rt.task-progress * 100)} %" + (Rt.task-amounts != "" ? " · " + Rt.task-amounts : "") : Rt.task-label;
+        tone: Rt.task-state == "error" ? #F05A6E : Rt.task-state == "ok" ? #4ADE80 : #F2B544;
+        busy: root.task-active;
+        progress: Rt.task-progress;
+        closable: root.task-ended;
+        opened => {
+            Store.open-game(Rt.task-game);
+        }
+        log => {
+            Rt.show-log("task");
+        }
+        closed => {
+            Rt.task-toast-closed = true;
+        }
+    }
+
+    run := ToastCard {
+        y: root.height - self.height;
+        shown: !root.run-here && (root.run-active || (root.run-failed && !Rt.run-toast-closed));
+        name: Rt.run-name;
+        label: root.setup ? Rt.run-activity + (Rt.run-progress >= 0 ? " · \{round(Rt.run-progress * 100)} %" : "…")
+            : Rt.run-state == "launching" ? "Launching…"
+            : Rt.run-state == "running" ? "Running"
+            : Rt.run-state == "stopping" ? "Stopping…"
+            : "Failed: \{Rt.run-message}";
+        tone: root.run-failed ? #F05A6E : Rt.run-state == "running" && !root.setup ? #4ADE80 : #F2B544;
+        busy: root.setup;
+        progress: Rt.run-progress;
+        closable: root.run-failed;
+        opened => {
+            Store.open-game(Rt.run-game);
+        }
+        log => {
+            Rt.show-log("run");
+        }
+        closed => {
+            Rt.run-toast-closed = true;
         }
     }
 }

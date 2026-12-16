@@ -254,6 +254,10 @@ export component GamePage inherits Rectangle {
     property <bool> needs-install: Rt.installable && !Rt.installed;
     property <string> primary-action: root.running-here ? "stop" : root.installing-here ? "installing" : root.needs-install ? "install" : "play";
 
+    // The open game's cloud or saves action. Installs, updates and
+    // uninstalls are in the notice only.
+    out property <bool> strip-shown: Rt.task-state != "" && Rt.task-game == Store.detail.item.id && Rt.task-kind != "install" && Rt.task-kind != "update" && Rt.task-kind != "uninstall";
+
     height: layout.preferred-height;
     // Leaving the page stops the video.
     changed visible => {
@@ -481,9 +485,7 @@ export component GamePage inherits Rectangle {
             }
         }
 
-        // The open game's current action: cloud sync, install, saves.
-        // (Not while installing: the primary button shows that progress.)
-        if Rt.task-state != "" && Rt.task-game == Store.detail.item.id && !root.installing-here: HorizontalLayout {
+        if root.strip-shown: HorizontalLayout {
             padding-left: 56px;
             padding-right: 56px;
             padding-bottom: 20px;

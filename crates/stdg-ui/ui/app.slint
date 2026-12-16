@@ -1,7 +1,7 @@
 // POC: the STDGames launcher in Slint, after the art direction's v2 mockups, dark and light.
 
 import { Theme, Store, GameItem, GameDetail, Chip, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
-import { LogOverlay, LoginDialog, UninstallDialog, DownloadToast } from "runtime.slint";
+import { LogOverlay, LoginDialog, UninstallDialog, ActivityToast } from "runtime.slint";
 import { NavTab, NavMetrics } from "widgets.slint";
 import { Backdrop, BackdropMetrics } from "backdrop.slint";
 import { LogoMark } from "logo.slint";
@@ -83,6 +83,10 @@ export component AppWindow inherits Window {
     out property <Area> library-area: { x: library.absolute-position.x + library.text-x, y: library.absolute-position.y + library.text-y, width: library.text-width, height: library.text-height };
     out property <Area> settings-area: { x: settings.absolute-position.x + settings.text-x, y: settings.absolute-position.y + settings.text-y, width: settings.text-width, height: settings.text-height };
     out property <length> sidebar-width: sidebar.width;
+    // What the toast and the game page's strip show, for the headless checks.
+    out property <bool> run-toast: toast.run-shown;
+    out property <bool> task-toast: toast.task-shown;
+    out property <bool> strip-shown: game.strip-shown;
     out property <length> max-scroll: max(0px, scroller.content-height - scroller.height);
 
     changed width => {
@@ -286,12 +290,11 @@ export component AppWindow inherits Window {
         height: root.height;
     }
 
-    // What downloads (a launch's NVIDIA driver, an install), on every page.
-    toast := DownloadToast {
+    // What runs, installs or failed, on every page.
+    toast := ActivityToast {
         x: root.width - self.width - 24px;
         y: root.height - self.height - 24px;
         page-is-game: Nav.page == 3;
-        visible: self.shown || self.opacity > 0;
     }
 
     // Runtime dialogs, over everything.

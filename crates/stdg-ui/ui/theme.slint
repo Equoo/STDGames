@@ -237,6 +237,9 @@ export global Rt {
     in property <string> run-state: "idle";
     // The game the state is about.
     in property <string> run-game;
+    in property <string> run-name;
+    // Its failure was seen or closed: the toast does not show it anymore.
+    in-out property <bool> run-toast-closed;
     // Last error line, or the exit summary.
     in property <string> run-message;
     // What the launch downloads or sets up before the game (Conty fetching
@@ -248,6 +251,9 @@ export global Rt {
     // "" none, "running", "ok", "error", "cancelled".
     in property <string> task-state;
     in property <string> task-game;
+    in property <string> task-name;
+    // Its end was seen or closed: the toast does not show it anymore.
+    in-out property <bool> task-toast-closed;
     in property <string> task-label;
     // 0..1, or -1 when unknown.
     in property <float> task-progress: -1;

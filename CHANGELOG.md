@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- UI: the toast at the bottom right says, on every page but the game's own,
+  what starts, runs or failed, besides what downloads, and when an install
+  ends. A click opens the game's page, "Log" its log; an end stays until seen
+  or closed.
 - The `examples/` configs are only a fallback: example games, clients and
   emulators are ignored once `games/`, `clients/` or `emulators/` holds a
   config (working dir, server cache or `$STDG_CONFIG_DIR`).
@@ -247,6 +251,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Game page: the end of an install, update or uninstall shows once, with its
+  error, in the notice; the strip below said it again. An old install error no
+  longer hides the error of the next launch.
 - A relaunch after a game ended no longer fails with "fusermount3: failed to
   access mountpoint /tmp/conty_.../mnt": the session's cgroup kill leaves
   Conty's image mount dead, and the Conty layer now unmounts dead ones first.

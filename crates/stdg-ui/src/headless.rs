@@ -2475,55 +2475,136 @@ pub fn run_select(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The download indicator and the close button's setting: a launch's NVIDIA
-/// driver download (known progress, then the install step) on Home and on
-/// the game page, an install from another page, and Settings with a tray.
+/// What the toast says away from the game page, and the close button's
+/// setting: a game that runs, its NVIDIA driver download, an install, and
+/// failures. Fails when the toast or the game page's strip says too much or
+/// too little (`tests/activity.rs` runs it).
 pub fn run_download(dir: &Path) -> anyhow::Result<()> {
     let dir = std::path::absolute(dir)?;
-    install_platform(&dir)?;
-    let (ui, _state) = crate::build_ui()?;
+    stub_runtime(&dir, &format!("stdg-ui-activity-{}", std::process::id()))?;
+    // The stub CLI fails its launch; not on the game server either.
+    std::fs::write(
+        "games/noita.toml",
+        BALATRO
+            .replace("install = { game = \"balatro\" }\n", "")
+            .replace("balatro", "noita")
+            .replace("Balatro", "Noita"),
+    )?;
+    let (ui, state) = crate::build_ui()?;
     ui.show()?;
     resize(&ui, 1440, 900);
     pointer(&ui, 5000.0, 5000.0);
     let rt = ui.global::<Rt>();
     let store = ui.global::<Store>();
     let shot = |name: &str| save(&dir, name, &ui);
+    let open = |name: &str| -> anyhow::Result<()> {
+        let id = state
+            .borrow()
+            .index_of(name)
+            .map(|i| state.borrow().id_of(i))
+            .with_context(|| format!("no {name}"))?;
+        store.invoke_open_game(id);
+        frames(&ui, 400);
+        Ok(())
+    };
+    let go = |index: i32| {
+        page(&ui, index, false);
+        frames(&ui, 300);
+    };
+    // Whether the toast shows the launch, the task; the game page's strip.
+    let expect = |what: &str, run: bool, task: bool| {
+        let shown = (
+            ui.get_run_toast(),
+            ui.get_task_toast(),
+            ui.get_strip_shown(),
+        );
+        anyhow::ensure!(
+            shown == (run, task, false),
+            "{what}: (launch, task, strip) shown {shown:?}, expected {:?}",
+            (run, task, false)
+        );
+        Ok(())
+    };
+    let wait = |what: &str, done: fn(&AppWindow) -> bool| {
+        anyhow::ensure!(wait_for(&ui, 8000, done), "timed out: {what}");
+        Ok(())
+    };
+    let task_is = |ui: &AppWindow, state: &str| ui.global::<Rt>().get_task_state() == state;
 
-    let first = store.get_sidebar_games().row_data(0).map(|g| g.id);
-    rt.set_run_game(first.clone().unwrap_or_default());
-    rt.set_run_state("running".into());
+    // An install, followed from another page, then its end.
+    open("Balatro")?;
+    rt.invoke_install();
+    wait("install progress", |ui| {
+        ui.global::<Rt>().get_task_progress() > 0.1
+    })?;
+    expect("installing, on its page", false, false)?;
+    go(1);
+    expect("installing, on Library", false, true)?;
+    shot("download-install-library")?;
+    wait("installed", |ui| ui.global::<Rt>().get_task_state() == "ok")?;
+    expect("installed, on Library", false, true)?;
+    shot("install-done-library")?;
+    open("Balatro")?;
+    go(0);
+    expect("installed, seen on its page", false, false)?;
+
+    // The game runs, its driver downloading at first.
+    rt.invoke_play();
+    wait("running", |ui| {
+        ui.global::<Rt>().get_run_state() == "running"
+    })?;
+    expect("running, on Home", true, false)?;
+    shot("running-home")?;
     rt.set_run_activity("Downloading the NVIDIA driver 580.95.05".into());
     rt.set_run_progress(0.42);
-    page(&ui, 0, false);
     advance(400);
     shot("download-home")?;
-
     rt.set_run_activity("Installing the NVIDIA driver".into());
     rt.set_run_progress(-1.0);
     advance(700);
     shot("download-home-installing")?;
-
-    if let Some(id) = first {
-        store.invoke_open_game(id);
-        advance(400);
-        rt.set_run_activity("Downloading the NVIDIA driver 580.95.05".into());
-        rt.set_run_progress(0.73);
-        advance(300);
-        shot("download-game-page")?;
-    }
-
+    open("Balatro")?;
+    rt.set_run_activity("Downloading the NVIDIA driver 580.95.05".into());
+    rt.set_run_progress(0.73);
+    advance(300);
+    expect("running, on its page", false, false)?;
+    shot("download-game-page")?;
     rt.set_run_activity("".into());
-    rt.set_run_state("idle".into());
-    rt.set_task_state("running".into());
-    rt.set_task_kind("install".into());
-    rt.set_task_game("balatro".into());
-    rt.set_task_label("Installing…".into());
-    rt.set_task_progress(0.18);
-    page(&ui, 1, false);
-    advance(400);
-    shot("download-install-library")?;
 
-    rt.set_task_state("".into());
+    // A failed install while the game runs: once on its page.
+    open("Noita")?;
+    expect("running, on another game's page", true, false)?;
+    rt.invoke_install();
+    go(0);
+    wait("install failed", |ui| {
+        ui.global::<Rt>().get_task_state() == "error"
+    })?;
+    expect("both, on Home", true, true)?;
+    shot("running-and-install-failed-home")?;
+    open("Balatro")?;
+    expect("failed install, on another game's page", false, true)?;
+    rt.invoke_stop();
+    wait("stopped", |ui| ui.global::<Rt>().get_run_state() == "idle")?;
+    open("Noita")?;
+    anyhow::ensure!(task_is(&ui, "error"), "the failed install was forgotten");
+    expect("failed install, on its page", false, false)?;
+    shot("install-failed-game-page")?;
+
+    // A failed launch replaces it.
+    rt.invoke_play();
+    go(0);
+    wait("launch failed", |ui| {
+        ui.global::<Rt>().get_run_state() == "error"
+    })?;
+    anyhow::ensure!(task_is(&ui, ""), "the old install error hides the launch's");
+    expect("failed launch, on Home", true, false)?;
+    shot("launch-failed-home")?;
+    open("Noita")?;
+    expect("failed launch, on its page", false, false)?;
+    shot("launch-failed-game-page")?;
+    go(0);
+    expect("failed launch, seen on its page", false, false)?;
+
     store.set_tray_available(true);
     page(&ui, 2, false);
     advance(400);

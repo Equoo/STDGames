@@ -39,6 +39,9 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 # as accesskit already builds it.
 ksni = { version = "0.3.8", default-features = false, features = ["blocking", "async-io"] }
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [build-dependencies]
 slint-build = "1.19.1"
 
