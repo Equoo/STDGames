@@ -1,5 +1,5 @@
 app_id = "480"
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "/games/example-native"
 executable = "example-native.bin"
 args = ["--fullscreen"]

@@ -383,11 +383,7 @@ mod tests {
             "zeta.toml",
             "target = { kind = \"windows\" }\n[metadata]\nname = \"Alpha\"\n",
         );
-        write(
-            dir.path(),
-            "beta.toml",
-            "target = { kind = \"native-linux\" }\n",
-        );
+        write(dir.path(), "beta.toml", "target = { kind = \"linux\" }\n");
         write(dir.path(), "steam.toml", "[client]\n");
         write(dir.path(), "notes.txt", "not a config");
 
@@ -448,6 +444,21 @@ mod tests {
         let game = GameEntry::load(&dir.path().join("g.toml"), None).unwrap();
         let modes: Vec<_> = game.enabled_modes().into_iter().map(|m| m.0).collect();
         assert_eq!(modes, ["implicit", "steam"]);
+    }
+
+    #[test]
+    fn linux_targets_load_under_their_old_name_too() {
+        for kind in ["linux", "native-linux"] {
+            let dir = tempfile::tempdir().unwrap();
+            write(
+                dir.path(),
+                "a.toml",
+                &format!("target = {{ kind = \"{kind}\" }}\n"),
+            );
+            let scan = scan_with(&[dir.path().to_owned()], None);
+            assert!(scan.errors.is_empty(), "{:?}", scan.errors);
+            assert_eq!(scan.games.len(), 1);
+        }
     }
 
     #[test]

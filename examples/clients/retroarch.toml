@@ -3,7 +3,7 @@
 # a ROM game through examples/emulators/retroarch-*.toml (one per platform,
 # each naming its core). RetroArch and its cores come with the Conty image
 # (/usr/lib/libretro, set by /etc/retroarch.cfg); its home is in scratch space.
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "${storage.scratch}/clients/retroarch"
 executable = "/usr/bin/retroarch"
 args = []

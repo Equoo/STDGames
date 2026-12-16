@@ -146,7 +146,7 @@ impl FakeRunnerCatalog {
         Self {
             runners: vec![
                 ToyRunner {
-                    id: "native-linux",
+                    id: "linux",
                     target: TargetKind::NativeLinux,
                 },
                 ToyRunner {

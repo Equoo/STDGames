@@ -3,7 +3,7 @@
 # { kind = "rom", value = "gba" }) and examples/emulators/mgba.toml runs it with
 # this program, env and kept files. mGBA comes with the Conty image
 # (mgba-qt); its home is in scratch space.
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "${storage.scratch}/clients/mgba"
 executable = "/usr/bin/mgba-qt"
 args = []

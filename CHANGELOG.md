@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The target and runner `native-linux` are now `linux`, and their defaults are
+  read from `defaults/runners/linux.toml`. `target = { kind = "native-linux" }`
+  still works.
 - An install takes the data it shares with any installed game or package from
   the disk, not only with the version it replaces.
 - UI: what a launch installs shows with its progress, on the game's page and in

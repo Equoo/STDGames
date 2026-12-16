@@ -3,7 +3,7 @@
 # `stdgames client start legendary`, in a terminal: open the link it prints in
 # your browser and paste the authorizationCode. Only the login is kept
 # ([persist], about 1 KB). Games use it through the windows runner's `epic` mode.
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "${storage.scratch}/clients/legendary"
 executable = "${game.root}/legendary"
 # Logs in, or refreshes a kept login, then exits.

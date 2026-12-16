@@ -51,7 +51,7 @@ fn first_existing(rel: &str) -> PathBuf {
 
 fn runner_defaults_path(target: &TargetKind) -> PathBuf {
     let runner_id = match target {
-        TargetKind::NativeLinux => "native-linux",
+        TargetKind::NativeLinux => "linux",
         TargetKind::Windows => "windows",
         TargetKind::Rom(_) => "emulator",
     };
@@ -133,6 +133,6 @@ mod tests {
     #[test]
     fn runner_defaults_file_follows_the_target_kind() {
         assert!(runner_defaults_path(&TargetKind::Windows).ends_with("windows.toml"));
-        assert!(runner_defaults_path(&TargetKind::NativeLinux).ends_with("native-linux.toml"));
+        assert!(runner_defaults_path(&TargetKind::NativeLinux).ends_with("linux.toml"));
     }
 }

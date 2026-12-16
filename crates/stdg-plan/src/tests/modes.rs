@@ -30,7 +30,7 @@ fn native_linux_mode_with_no_extra_layers_still_gets_the_mandatory_sandbox() {
         plan.slots.get(&Slot::Saves).map(|r| r.id.0.as_str()),
         Some("saves")
     );
-    assert_eq!(plan.runner.0, "native-linux");
+    assert_eq!(plan.runner.0, "linux");
     assert_eq!(plan.target, TargetKind::NativeLinux);
 }
 

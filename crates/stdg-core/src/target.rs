@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "kebab-case")]
 pub enum TargetKind {
-    /// A native Linux executable.
+    /// A native Linux executable. Configs used to call it `native-linux`.
+    #[serde(rename = "linux", alias = "native-linux")]
     NativeLinux,
     /// A Windows executable, run through a Compat layer.
     Windows,

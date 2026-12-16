@@ -32,7 +32,7 @@ fn ctx(run_kind: RunKind) -> LaunchCtx {
             game_id: config.game_id.clone(),
             mode_id: ModeId("m".to_string()),
             target: config.target.clone(),
-            runner: RunnerId("native-linux".to_string()),
+            runner: RunnerId("linux".to_string()),
             slots: BTreeMap::new(),
             config,
         },

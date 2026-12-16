@@ -12,7 +12,7 @@ pub struct NativeLinuxRunner;
 
 impl Runner for NativeLinuxRunner {
     fn id(&self) -> RunnerId {
-        RunnerId("native-linux".to_string())
+        RunnerId("linux".to_string())
     }
 
     fn accepts(&self, target: &TargetKind) -> bool {

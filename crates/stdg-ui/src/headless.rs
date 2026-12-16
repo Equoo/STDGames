@@ -419,7 +419,7 @@ fn wait_for(ui: &AppWindow, timeout_ms: u64, done: impl Fn(&AppWindow) -> bool) 
 /// The game the stubbed scenarios install and launch.
 const BALATRO: &str = r#"install = { game = "balatro" }
 app_id = "2379780"
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "${storage.shared}/games/balatro"
 executable = "balatro"
 args = []

@@ -7,7 +7,7 @@
 # Keys and firmware, dumped from a Switch you own, go once on shared storage:
 #   ${storage.shared}/switch/keys/      prod.keys, title.keys
 #   ${storage.shared}/switch/firmware/  the firmware's .nca files
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "${storage.scratch}/clients/eden"
 executable = "/usr/bin/eden"
 args = []

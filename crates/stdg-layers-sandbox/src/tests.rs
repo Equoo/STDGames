@@ -37,7 +37,7 @@ fn test_ctx(root: PathBuf) -> LaunchCtx {
         game_id: config.game_id.clone(),
         mode_id: ModeId("test".to_string()),
         target: config.target.clone(),
-        runner: RunnerId("native-linux".to_string()),
+        runner: RunnerId("linux".to_string()),
         slots: BTreeMap::new(),
         config,
     };

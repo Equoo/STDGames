@@ -2,7 +2,7 @@
 # machine, nothing big in the home. Only the login and user config are kept
 # ([persist], a few hundred KB). Start it alone with `stdgames client start steam`;
 # modes with `needs = ["steam"]` start it when it is not running.
-target = { kind = "native-linux" }
+target = { kind = "linux" }
 root = "${storage.scratch}/clients/steam"
 # Conty's Steam bootstrapper: installs the client in $HOME on first start.
 executable = "/usr/bin/steam"
