@@ -409,6 +409,7 @@ struct Job<'a> {
     places: Vec<Vec<(usize, u64)>>,
     done: Mutex<Vec<bool>>,
     dirty: Mutex<HashSet<usize>>,
+    /// When the last flush ended; locked during one.
     flushed: Mutex<Instant>,
     state_path: &'a Path,
     cancel: &'a AtomicBool,
@@ -489,22 +490,21 @@ impl<'a> Job<'a> {
             lock(&self.dirty).insert(fi);
         }
         lock(&self.done)[i] = true;
-        let due = {
-            let mut flushed = lock(&self.flushed);
-            let due = flushed.elapsed() >= FLUSH_EVERY;
-            if due {
-                *flushed = Instant::now();
-            }
-            due
-        };
-        if due {
-            self.flush()?;
+        // Held by a thread that flushes: this one goes on downloading.
+        match self.flushed.try_lock() {
+            Ok(mut last) if last.elapsed() >= FLUSH_EVERY => self.flush_locked(&mut last),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Makes the written chunks durable, then records them for a resume.
     fn flush(&self) -> Result<(), Error> {
+        self.flush_locked(&mut lock(&self.flushed))
+    }
+
+    /// One at a time: two would rename the same temporary file, and one could
+    /// record chunks the other has not made durable yet.
+    fn flush_locked(&self, last: &mut Instant) -> Result<(), Error> {
         let snapshot: Vec<u8> = lock(&self.done).iter().map(|d| u8::from(*d)).collect();
         let dirty: Vec<usize> = lock(&self.dirty).drain().collect();
         for fi in dirty {
@@ -513,7 +513,9 @@ impl<'a> Job<'a> {
                 .and_then(|f| f.sync_data())
                 .map_err(Error::io(path))?;
         }
-        write_atomic(self.state_path, &snapshot)
+        write_atomic(self.state_path, &snapshot)?;
+        *last = Instant::now();
+        Ok(())
     }
 
     /// Links the files other packages have, so each is on the disk once.
@@ -698,4 +700,31 @@ fn remove_old(gdir: &Path, keep: &Id) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flushes_from_several_threads_do_not_clash() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data = dir.path().join("data");
+        std::fs::create_dir(&data).expect("mkdir");
+        std::fs::write(data.join("a"), "a").expect("write");
+        let manifest = stdg_depot::scan(&data, "demo", "1", 1, &|_, _| Ok(())).expect("scan");
+        let state = dir.path().join("demo.state");
+        let cancel = AtomicBool::new(false);
+        let job = Job::new(&data, &manifest, &state, false, &cancel);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for _ in 0..50 {
+                        job.flush().expect("flush");
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read(&state).expect("state"), [0]);
+    }
 }

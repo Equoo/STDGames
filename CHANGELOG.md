@@ -266,6 +266,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An install on a slow disk no longer fails with "`<id>.state`: No such file or
+  directory": several threads could save its progress at once.
 - LAN sharing no longer waits up to 40 ms per chunk (`TCP_NODELAY`).
 - Game page: the end of an install, update or uninstall shows once, with its
   error, in the notice; the strip below said it again. An old install error no
