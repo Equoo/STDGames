@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- UI: a 42 PROJECTS page listing 42 student game projects, from the server's
+  `projects/` dir (synced and cached with the configs) or a local one. A
+  project linked to a game config can be played from its card. A panel
+  invites students to ask for theirs to be added on Discord.
+- UI: a LAUNCHERS page with the clients and emulators (state, start, stop),
+  which were a panel of Settings.
+
 ### Removed
 
+- UI: the Library panel of Settings (folders, storages, Open folder, Rescan).
 - Download tokens: `stdgames download token`, the UI's Token button and
   dialog, and `downloads::set_token`. The game server allows IP addresses
   instead; a refused one is named in the error. `[download] token_file` is
@@ -16,6 +26,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- UI: the accent (lines, buttons, selections) is blue in the light theme; it
+  stays pink in the dark one.
+- UI: game cards, in the library and on Home, are the whole banner, larger,
+  with the name and tags on it; an image of another shape is fitted, not
+  cropped. The running game is marked. Hovering a card plays the game's first
+  trailer, muted. Home's random pick has its title and
+  buttons in the bottom left corner.
+- UI: on the game page, the tags are in the banner's top left corner and the
+  actions on the banner, under the name.
+- UI: the game page ends with its trailers and screenshots in a page-wide
+  carousel again (neighbours beside the shown one, endless, moved by the
+  arrows or a click), instead of a stage and a thumbnail strip.
 - The target and runner `native-linux` are now `linux`, and their defaults are
   read from `defaults/runners/linux.toml`. `target = { kind = "native-linux" }`
   still works.
@@ -50,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the game page's notice, and on every page in a toast at the bottom right
   with its progress; installs and updates show there too. A click opens the
   log, where the progress bar takes one line instead of hundreds.
-- UI: a tray icon (StatusNotifierItem, via `ksni`). Its tooltip and menu say
+- UI: a tray icon (StatusNotifierItem, via `ksni`; in an X11 tray, such as
+  polybar's or i3bar's, where there is none, without the tooltip). Its tooltip and menu say
   what runs and downloads; its menu shows the window, stops the game, or quits
   (stopping the game first). Closing the window keeps the launcher in the tray
   (Settings → Appearance → Close button, kept in `gui.toml`); without a tray,

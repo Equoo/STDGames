@@ -529,6 +529,20 @@ pub fn location() -> Option<String> {
     out
 }
 
+/// A client's name: its id, as the project spells it.
+fn client_name(id: &str) -> String {
+    match id {
+        "mgba" => return "mGBA".to_owned(),
+        "retroarch" => return "RetroArch".to_owned(),
+        _ => {}
+    }
+    let mut chars = id.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 /// The library dirs shown in Settings.
 pub fn set_library_dirs(ui: &AppWindow, dirs: &[PathBuf]) {
     let text = dirs
@@ -1379,6 +1393,14 @@ impl Actions {
                             .iter()
                             .map(|c| ClientRow {
                                 id: c.id.as_str().into(),
+                                name: client_name(&c.id).into(),
+                                initial: c
+                                    .id
+                                    .chars()
+                                    .take(1)
+                                    .collect::<String>()
+                                    .to_uppercase()
+                                    .into(),
                                 state: c.state.to_string().into(),
                                 running: c.state.is_running(),
                                 outside: c.state == ClientState::ReadyExternal,

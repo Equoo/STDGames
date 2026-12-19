@@ -1,6 +1,6 @@
 // POC: the STDGames launcher in Slint, after the art direction's v2 mockups, dark and light.
 
-import { Theme, Store, GameItem, GameDetail, Chip, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
+import { Theme, Store, GameItem, GameDetail, ProjectItem, Chip, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow } from "theme.slint";
 import { LogOverlay, LoginDialog, UninstallDialog, ActivityToast } from "runtime.slint";
 import { NavTab, NavMetrics } from "widgets.slint";
 import { Backdrop, BackdropMetrics } from "backdrop.slint";
@@ -13,8 +13,10 @@ import { GamePage } from "pages/game.slint";
 import { MediaLightbox } from "media.slint";
 import { SettingsPage } from "pages/settings.slint";
 import { ButtonsPage } from "pages/buttons.slint";
+import { ProjectsPage } from "pages/projects.slint";
+import { LaunchersPage } from "pages/launchers.slint";
 
-export { Store, Nav, GameItem, GameDetail, Chip, Theme, SplashWindow, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow }
+export { Store, Nav, GameItem, GameDetail, ProjectItem, Chip, Theme, SplashWindow, Player, MediaItem, AboutBlock, Rt, LogLine, Profile, ClientRow, DownloadRow, StorageRow }
 
 // Rectangles of the nav labels, in window coordinates, for the contrast sampler.
 export struct Area {
@@ -58,6 +60,8 @@ export component AppWindow inherits Window {
     // Contrast result per nav label, set by the sampler.
     in property <bool> home-dark;
     in property <bool> library-dark;
+    in property <bool> projects-dark;
+    in property <bool> launchers-dark;
     in property <bool> settings-dark;
     in property <bool> sampling;
     in property <bool> blur-enabled: true;
@@ -81,12 +85,16 @@ export component AppWindow inherits Window {
 
     out property <Area> home-area: { x: home.absolute-position.x + home.text-x, y: home.absolute-position.y + home.text-y, width: home.text-width, height: home.text-height };
     out property <Area> library-area: { x: library.absolute-position.x + library.text-x, y: library.absolute-position.y + library.text-y, width: library.text-width, height: library.text-height };
+    out property <Area> projects-area: { x: projects.absolute-position.x + projects.text-x, y: projects.absolute-position.y + projects.text-y, width: projects.text-width, height: projects.text-height };
+    out property <Area> launchers-area: { x: launchers.absolute-position.x + launchers.text-x, y: launchers.absolute-position.y + launchers.text-y, width: launchers.text-width, height: launchers.text-height };
     out property <Area> settings-area: { x: settings.absolute-position.x + settings.text-x, y: settings.absolute-position.y + settings.text-y, width: settings.text-width, height: settings.text-height };
     out property <length> sidebar-width: sidebar.width;
     // What the toast and the game page's strip show, for the headless checks.
     out property <bool> run-toast: toast.run-shown;
     out property <bool> task-toast: toast.task-shown;
     out property <bool> strip-shown: game.strip-shown;
+    // The carousel's top in the page, under the header.
+    out property <length> media-y: root.header-height + game.media-y;
     out property <length> max-scroll: max(0px, scroller.content-height - scroller.height);
 
     changed width => {
@@ -139,7 +147,7 @@ export component AppWindow inherits Window {
         sprite-0: root.blob-0;
         sprite-1: root.blob-1;
         sprite-2: root.blob-2;
-        layout: Nav.page == 0 ? 0 : Nav.page == 2 ? 2 : Nav.page == 3 ? 3 : 1;
+        layout: Nav.page == 0 ? 0 : Nav.page == 2 ? 2 : Nav.page == 3 ? 3 : Nav.page == 5 ? 4 : Nav.page == 6 ? 5 : 1;
     }
 
     // The page, scrolling under the header.
@@ -168,6 +176,12 @@ export component AppWindow inherits Window {
                 avail: root.page-avail;
             }
             if Nav.page == 4: ButtonsPage { }
+            if Nav.page == 5: ProjectsPage {
+                avail: root.page-avail;
+            }
+            if Nav.page == 6: LaunchersPage {
+                avail: root.page-avail;
+            }
         }
 
         // Always there (hidden off its page) so its height is known.
@@ -251,6 +265,32 @@ export component AppWindow inherits Window {
             }
         }
 
+        projects := NavTab {
+            text: "42 PROJECTS";
+            own-underline: false;
+            active: Nav.page == 5;
+            dark: root.projects-dark;
+            hide-text: root.sampling;
+            force: root.force-nav == 3 ? 1 : -1;
+            clicked => {
+                Nav.page = 5;
+                Nav.scroll-y = 0;
+            }
+        }
+
+        launchers := NavTab {
+            text: "LAUNCHERS";
+            own-underline: false;
+            active: Nav.page == 6;
+            dark: root.launchers-dark;
+            hide-text: root.sampling;
+            force: root.force-nav == 4 ? 1 : -1;
+            clicked => {
+                Nav.page = 6;
+                Nav.scroll-y = 0;
+            }
+        }
+
         settings := NavTab {
             text: "SETTINGS";
             own-underline: false;
@@ -269,9 +309,9 @@ export component AppWindow inherits Window {
     // takes its label's width, whatever changed the page (a tab, a game in
     // the sidebar, Browse library, back from a game). None on the button
     // gallery.
-    property <int> tab: Nav.page == 0 ? 0 : Nav.page == 1 || Nav.page == 3 ? 1 : Nav.page == 2 ? 2 : -1;
-    property <length> tab-x: root.tab == 0 ? home.x : root.tab == 1 ? library.x : root.tab == 2 ? settings.x : library.x;
-    property <length> tab-width: root.tab == 0 ? home.width : root.tab == 1 ? library.width : root.tab == 2 ? settings.width : library.width;
+    property <int> tab: Nav.page == 0 ? 0 : Nav.page == 1 || Nav.page == 3 ? 1 : Nav.page == 2 ? 2 : Nav.page == 5 ? 3 : Nav.page == 6 ? 4 : -1;
+    property <length> tab-x: root.tab == 0 ? home.x : root.tab == 1 ? library.x : root.tab == 2 ? settings.x : root.tab == 3 ? projects.x : root.tab == 4 ? launchers.x : library.x;
+    property <length> tab-width: root.tab == 0 ? home.width : root.tab == 1 ? library.width : root.tab == 2 ? settings.width : root.tab == 3 ? projects.width : root.tab == 4 ? launchers.width : library.width;
     animate tab-x, tab-width { duration: NavMetrics.duration; easing: cubic-bezier(0.65, 0, 0.35, 1); }
     Rectangle {
         x: tabs.x + root.tab-x;

@@ -4,7 +4,8 @@
 //!
 //! With a tray, closing the window only hides it (unless turned off in
 //! Settings): the launcher keeps running, and so does the game. Without one
-//! (no `StatusNotifierWatcher` on the session bus), closing quits as before.
+//! (no `StatusNotifierWatcher` on the session bus, and no X11 tray either: see
+//! `xembed`), closing quits as before.
 
 use std::sync::{
     Mutex, OnceLock, PoisonError,
@@ -13,6 +14,8 @@ use std::sync::{
 
 use image::{GenericImageView as _, imageops::FilterType};
 use ksni::blocking::{Handle, TrayMethods as _};
+
+use crate::xembed;
 
 /// What the tray says, set from the UI thread.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -31,7 +34,14 @@ struct Tray {
     icon: Vec<ksni::Icon>,
 }
 
-static HANDLE: OnceLock<Handle<Tray>> = OnceLock::new();
+/// The tray that took the icon.
+#[derive(Clone)]
+enum Backend {
+    StatusNotifier(Handle<Tray>),
+    X11(xembed::Handle),
+}
+
+static HANDLE: OnceLock<Backend> = OnceLock::new();
 /// To the thread that hands statuses to the tray, in order.
 static UPDATES: OnceLock<Mutex<Sender<Status>>> = OnceLock::new();
 /// The last status, to skip updates that change nothing (progress lines
@@ -47,7 +57,7 @@ fn progress_text(label: &str, progress: Option<f32>) -> String {
 
 impl Status {
     /// One line per thing going on, empty when idle.
-    fn lines(&self) -> Vec<String> {
+    pub fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if let Some(game) = &self.game {
             lines.push(format!("Running {game}"));
@@ -63,7 +73,7 @@ impl Status {
 }
 
 /// Runs `f` on the UI thread, from the tray's D-Bus thread.
-fn on_ui(f: impl FnOnce() + Send + 'static) {
+pub fn on_ui(f: impl FnOnce() + Send + 'static) {
     let _ = slint::invoke_from_event_loop(f);
 }
 
@@ -175,32 +185,36 @@ impl ksni::Tray for Tray {
     }
 }
 
-/// The launcher's logo, squared and scaled for a panel, as ARGB32.
-fn icon() -> Vec<ksni::Icon> {
-    let Ok(logo) = image::load_from_memory_with_format(
+/// The launcher's logo, squared and scaled for a panel.
+pub fn logo(size: u32) -> image::RgbaImage {
+    let mut square = image::RgbaImage::new(size, size);
+    if let Ok(logo) = image::load_from_memory_with_format(
         include_bytes!("../ui/assets/logo-std-games.png"),
         image::ImageFormat::Png,
-    ) else {
-        return Vec::new();
-    };
+    ) {
+        let (w, h) = logo.dimensions();
+        let scale = size as f32 / w.max(h) as f32;
+        let (sw, sh) = (
+            ((w as f32 * scale).round() as u32).max(1),
+            ((h as f32 * scale).round() as u32).max(1),
+        );
+        let scaled = logo.resize_exact(sw, sh, FilterType::Lanczos3).into_rgba8();
+        image::imageops::overlay(
+            &mut square,
+            &scaled,
+            i64::from((size - sw) / 2),
+            i64::from((size - sh) / 2),
+        );
+    }
+    square
+}
+
+/// The logo as ARGB32.
+fn icon() -> Vec<ksni::Icon> {
     [32_u32, 64]
         .into_iter()
         .map(|size| {
-            let (w, h) = logo.dimensions();
-            let scale = size as f32 / w.max(h) as f32;
-            let (sw, sh) = (
-                ((w as f32 * scale).round() as u32).max(1),
-                ((h as f32 * scale).round() as u32).max(1),
-            );
-            let scaled = logo.resize_exact(sw, sh, FilterType::Lanczos3).into_rgba8();
-            let mut square = image::RgbaImage::new(size, size);
-            image::imageops::overlay(
-                &mut square,
-                &scaled,
-                i64::from((size - sw) / 2),
-                i64::from((size - sh) / 2),
-            );
-            let mut data = square.into_raw();
+            let mut data = logo(size).into_raw();
             for pixel in data.as_chunks_mut::<4>().0 {
                 pixel.rotate_right(1); // RGBA → ARGB
             }
@@ -223,34 +237,45 @@ pub fn install() -> bool {
         status: Status::default(),
         icon: icon(),
     };
-    match tray.spawn() {
-        Ok(handle) => {
-            let (send, receive) = mpsc::channel::<Status>();
-            let updater = handle.clone();
-            // `update` waits on the D-Bus thread: not on the UI thread.
-            std::thread::spawn(move || {
-                while let Ok(mut status) = receive.recv() {
-                    // Only the newest of a burst.
-                    while let Ok(newer) = receive.try_recv() {
-                        status = newer;
-                    }
-                    updater.update(|tray| tray.status = status);
+    let backend = match tray.spawn() {
+        Ok(handle) => Backend::StatusNotifier(handle),
+        Err(error) => match xembed::spawn() {
+            Ok(handle) => Backend::X11(handle),
+            Err(x11) => {
+                eprintln!("no tray icon: {error}; {x11}");
+                return false;
+            }
+        },
+    };
+    let (send, receive) = mpsc::channel::<Status>();
+    let updater = backend.clone();
+    // `update` waits on the D-Bus thread: not on the UI thread.
+    std::thread::spawn(move || {
+        while let Ok(mut status) = receive.recv() {
+            // Only the newest of a burst.
+            while let Ok(newer) = receive.try_recv() {
+                status = newer;
+            }
+            match &updater {
+                Backend::StatusNotifier(handle) => {
+                    handle.update(|tray| tray.status = status);
                 }
-            });
-            let _ = UPDATES.set(Mutex::new(send));
-            let _ = HANDLE.set(handle);
-            true
+                Backend::X11(handle) => handle.set_status(status),
+            }
         }
-        Err(error) => {
-            eprintln!("no tray icon: {error}");
-            false
-        }
-    }
+    });
+    let _ = UPDATES.set(Mutex::new(send));
+    let _ = HANDLE.set(backend);
+    true
 }
 
 /// Whether the icon is in the tray.
 pub fn available() -> bool {
-    HANDLE.get().is_some_and(|h| !h.is_closed())
+    match HANDLE.get() {
+        Some(Backend::StatusNotifier(handle)) => !handle.is_closed(),
+        Some(Backend::X11(handle)) => handle.docked(),
+        None => false,
+    }
 }
 
 /// Shows `status` in the tray (tooltip, menu). Cheap when nothing changed.
@@ -269,7 +294,8 @@ pub fn set_status(status: Status) {
 
 /// Takes the icon out of the tray, before the launcher exits.
 pub fn remove() {
-    if let Some(handle) = HANDLE.get() {
+    // The X11 one goes with the process.
+    if let Some(Backend::StatusNotifier(handle)) = HANDLE.get() {
         handle.shutdown().wait();
     }
 }
@@ -301,7 +327,7 @@ mod tests {
     #[test]
     #[ignore = "needs a desktop session with a tray"]
     fn tray_on_the_session_bus() {
-        assert!(install(), "no StatusNotifierWatcher on the session bus");
+        assert!(install(), "no tray in this session");
         set_status(Status {
             game: Some("noita".into()),
             activity: Some(("Downloading the NVIDIA driver 580".into(), Some(0.42))),

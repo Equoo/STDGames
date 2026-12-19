@@ -38,6 +38,10 @@ arboard = { version = "3.7", default-features = false, features = ["wayland-data
 # The tray icon (StatusNotifierItem over D-Bus): no tokio, zbus on async-io
 # as accesskit already builds it.
 ksni = { version = "0.3.8", default-features = false, features = ["blocking", "async-io"] }
+# The same icon in an X11 tray (polybar, i3bar), and its menu's text; both
+# already built for Slint's window.
+x11rb = { version = "0.13.2", features = ["randr", "resource_manager"] }
+ab_glyph = "0.2.32"
 
 [dev-dependencies]
 tempfile.workspace = true

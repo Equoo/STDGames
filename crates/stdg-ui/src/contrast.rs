@@ -19,8 +19,9 @@ const DARK_TEXT_ABOVE: f32 = 0.179;
 /// What one sampling pass found.
 #[derive(Debug, Clone, Copy)]
 pub struct Sample {
-    /// Mean luminance under Home, Library, Settings.
-    pub luminance: [f32; 3],
+    /// Mean luminance under Home, Library, Projects, Launchers,
+    /// Settings.
+    pub luminance: [f32; 5],
     /// Time spent re-rendering and reading back.
     pub snapshot: Duration,
 }
@@ -39,12 +40,16 @@ pub fn update(ui: &AppWindow) -> anyhow::Result<Sample> {
     let areas = [
         ui.get_home_area(),
         ui.get_library_area(),
+        ui.get_projects_area(),
+        ui.get_launchers_area(),
         ui.get_settings_area(),
     ];
     let luminance = areas.map(|area| mean_luminance(&pixels, &area, scale));
     ui.set_home_dark(luminance[0] > DARK_TEXT_ABOVE);
     ui.set_library_dark(luminance[1] > DARK_TEXT_ABOVE);
-    ui.set_settings_dark(luminance[2] > DARK_TEXT_ABOVE);
+    ui.set_projects_dark(luminance[2] > DARK_TEXT_ABOVE);
+    ui.set_launchers_dark(luminance[3] > DARK_TEXT_ABOVE);
+    ui.set_settings_dark(luminance[4] > DARK_TEXT_ABOVE);
     Ok(Sample {
         luminance,
         snapshot: elapsed,
@@ -53,7 +58,7 @@ pub fn update(ui: &AppWindow) -> anyhow::Result<Sample> {
 
 /// `HOME 0.012 light, LIBRARY ...`: what was measured and the text tone chosen.
 pub fn describe(sample: &Sample) -> String {
-    ["HOME", "LIBRARY", "SETTINGS"]
+    ["HOME", "LIBRARY", "42 PROJECTS", "LAUNCHERS", "SETTINGS"]
         .iter()
         .zip(sample.luminance)
         .map(|(label, l)| {

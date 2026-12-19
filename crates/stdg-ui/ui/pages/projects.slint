@@ -1,0 +1,317 @@
+// 42 student game projects (`projects/*.toml` from the STDGames server):
+// title, count, a grid of cards. A project with a game in the library has
+// Play; one with a repo has Source.
+
+import { Theme, Store, ProjectItem, Links } from "../theme.slint";
+import { SlashButton, ButtonKind, Panel, Icon } from "../widgets.slint";
+
+// Height of everything under the 16:9 art.
+global ProjectMetrics {
+    out property <length> info-height: 176px;
+    out property <length> min-width: 280px;
+}
+
+component ProjectCard inherits Rectangle {
+    in property <ProjectItem> project;
+    // The buttons sit over the card's touch area: hovering them keeps the
+    // card hovered.
+    property <bool> on-button;
+    property <bool> hovered: touch.has-hover || root.on-button;
+
+    body := Rectangle {
+        y: root.hovered ? -4px : 0;
+        animate y { duration: 200ms; }
+        height: root.height;
+        border-radius: 8px;
+        clip: true;
+        background: root.hovered ? Theme.card-hover : Theme.card;
+        animate background { duration: Theme.switching ? 0ms : 200ms; }
+
+        // Under the buttons: a click on the card plays it, when it can.
+        touch := TouchArea {
+            mouse-cursor: root.project.playable ? pointer : default;
+            clicked => {
+                if root.project.playable {
+                    Store.open-game(root.project.game-id);
+                }
+            }
+        }
+
+        art := Rectangle {
+            y: 0;
+            height: self.width * 9 / 16;
+            clip: true;
+            background: root.project.tint;
+            if root.project.has-art: Image {
+                width: 100%;
+                height: 100%;
+                source: root.project.art;
+                image-fit: cover;
+                transform-scale: root.hovered ? 1.06 : 1.0;
+                animate transform-scale { duration: 350ms; }
+            }
+            if !root.project.has-art: Text {
+                text: root.project.name;
+                font-family: Theme.title-font;
+                font-size: 28px;
+                color: rgba(232, 236, 247, 0.55);
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            y: art.height;
+            height: parent.height - art.height;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 12px;
+            padding-bottom: 14px;
+            spacing: 4px;
+            Text {
+                text: root.project.name;
+                font-size: 15px;
+                font-weight: 600;
+                color: root.hovered ? Theme.strong : Theme.text;
+                overflow: elide;
+            }
+            // jdoe · asmith — Paris · 2025
+            Text {
+                text: root.project.authors == "" ? root.project.byline
+                    : root.project.byline == "" ? root.project.authors
+                    : root.project.authors + "  —  " + root.project.byline;
+                font-size: 12px;
+                color: Theme.text-soft;
+                overflow: elide;
+            }
+            Text {
+                text: root.project.description;
+                font-size: 12px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+                overflow: elide;
+                height: 34px;
+                vertical-stretch: 0;
+            }
+            Text {
+                text: root.project.tags;
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 0.88px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                height: 32px;
+                if root.project.playable: SlashButton {
+                    kind: ButtonKind.play;
+                    text: "PLAY";
+                    icon: @image-url("../assets/icons/play.svg");
+                    icon-size: 12px;
+                    height: 32px;
+                    slant: 8px;
+                    pad-left: 14px;
+                    pad-right: 16px;
+                    changed hovered => {
+                        root.on-button = self.hovered;
+                    }
+                    clicked => {
+                        Store.open-game(root.project.game-id);
+                    }
+                }
+                if root.project.repo != "": SlashButton {
+                    text: "Source";
+                    icon: @image-url("../assets/icons/external.svg");
+                    icon-size: 14px;
+                    height: 32px;
+                    slant: 8px;
+                    pad-left: 14px;
+                    pad-right: 14px;
+                    changed hovered => {
+                        root.on-button = self.hovered;
+                    }
+                    clicked => {
+                        Store.open-url(root.project.repo);
+                    }
+                }
+            }
+        }
+
+        // The accent bar growing from the left on hover.
+        Rectangle {
+            x: 0;
+            y: parent.height - 3px;
+            height: 3px;
+            width: root.hovered ? parent.width : 0;
+            animate width { duration: 250ms; }
+            background: Theme.accent;
+        }
+
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.ink.with-alpha(0.06);
+        }
+    }
+}
+
+// As `CardGrid`, with wider cards: `avail` is passed in, not read from
+// `width` (a binding loop).
+component ProjectGrid inherits Rectangle {
+    in property <[ProjectItem]> items;
+    in property <length> avail;
+    in property <length> col-gap: 20px;
+    in property <length> row-gap: 28px;
+    property <int> cols: max(1, floor((root.avail + root.col-gap) / (ProjectMetrics.min-width + root.col-gap)));
+    property <length> card-w: (root.avail - (self.cols - 1) * root.col-gap) / self.cols;
+    property <length> card-h: self.card-w * 9 / 16 + ProjectMetrics.info-height;
+    property <int> rows: ceil(root.items.length / self.cols);
+    width: root.avail;
+    height: self.rows * self.card-h + max(0, self.rows - 1) * root.row-gap;
+
+    for project[i] in root.items: ProjectCard {
+        x: mod(i, root.cols) * (root.card-w + root.col-gap);
+        y: floor(i / root.cols) * (root.card-h + root.row-gap);
+        width: root.card-w;
+        height: root.card-h;
+        project: project;
+    }
+}
+
+// How to get a project listed: ask on Discord.
+component SubmitPanel inherits Panel {
+    fill: Theme.light ? Theme.panel : rgba(8, 12, 36, 0.55);
+    HorizontalLayout {
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 20px;
+        padding-bottom: 20px;
+        spacing: 20px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: 24px;
+                background: Theme.accent.with-alpha(0.18);
+                Icon {
+                    source: @image-url("../assets/icons/chat.svg");
+                    size: 22px;
+                    colorize: Theme.accent-text;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: "Made a game at 42?";
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+
+            Text {
+                text: "Join our Discord and ask us to add your project to STDGames.";
+                font-size: 14px;
+                color: Theme.text-mid;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            SlashButton {
+                text: "Join the Discord";
+                icon: @image-url("../assets/icons/external.svg");
+                pad-left: 18px;
+                pad-right: 18px;
+                clicked => {
+                    Store.open-url(Links.discord);
+                }
+            }
+        }
+    }
+}
+
+export component ProjectsPage inherits Rectangle {
+    in property <length> avail;
+
+    height: layout.preferred-height;
+
+    layout := VerticalLayout {
+        // 42 PROJECTS  7 projects
+        HorizontalLayout {
+            spacing: 16px;
+            Text {
+                text: "42 PROJECTS";
+                font-family: Theme.title-font;
+                font-size: 56px;
+                letter-spacing: 1.68px;
+                color: Theme.text;
+                vertical-alignment: bottom;
+            }
+
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 12px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Store.projects.length == 1 ? "1 project" : "\{Store.projects.length} projects";
+                    font-size: 14px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        Text {
+            text: "Games made by 42 students.";
+            font-size: 14px;
+            color: Theme.text-soft;
+        }
+
+        Rectangle {
+            height: 24px;
+        }
+
+        SubmitPanel { }
+
+        Rectangle {
+            height: 32px;
+        }
+
+        if Store.projects.length > 0: ProjectGrid {
+            avail: root.avail;
+            items: Store.projects;
+        }
+
+        if Store.projects.length == 0: Panel {
+            fill: Theme.light ? Theme.panel : rgba(8, 12, 36, 0.55);
+            VerticalLayout {
+                padding: 24px;
+                spacing: 6px;
+                Text {
+                    text: "No projects yet";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: "They come from the STDGames server's projects/ folder, one TOML file per project, or from a local projects/ folder.";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

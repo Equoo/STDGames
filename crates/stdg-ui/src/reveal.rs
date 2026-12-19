@@ -16,20 +16,25 @@ use slint::{ComponentHandle as _, Timer};
 
 use crate::{AppWindow, Store, Theme, contrast};
 
-/// The nav tones: HOME, LIBRARY, SETTINGS (`true` = dark text).
-type Tones = [bool; 3];
+/// The nav tones: HOME, LIBRARY, 42 PROJECTS, LAUNCHERS, SETTINGS (`true` =
+/// dark text).
+type Tones = [bool; 5];
 
 fn tones(ui: &AppWindow) -> Tones {
     [
         ui.get_home_dark(),
         ui.get_library_dark(),
+        ui.get_projects_dark(),
+        ui.get_launchers_dark(),
         ui.get_settings_dark(),
     ]
 }
 
-fn set_tones(ui: &AppWindow, [home, library, settings]: Tones) {
+fn set_tones(ui: &AppWindow, [home, library, projects, launchers, settings]: Tones) {
     ui.set_home_dark(home);
     ui.set_library_dark(library);
+    ui.set_projects_dark(projects);
+    ui.set_launchers_dark(launchers);
     ui.set_settings_dark(settings);
 }
 

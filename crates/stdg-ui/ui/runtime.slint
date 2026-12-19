@@ -4,7 +4,7 @@
 import { Theme, Store, Rt, LogLine, Profile } from "theme.slint";
 import { SlashButton, ButtonKind, Panel, Eyebrow, Slash, Icon, CutCorner, Selectable } from "widgets.slint";
 
-// A one-line text field on a slash, pink when focused.
+// A one-line text field on a slash, its line in the accent when focused.
 export component InputBox inherits Rectangle {
     in property <string> placeholder;
     in property <bool> secret;
@@ -13,7 +13,7 @@ export component InputBox inherits Rectangle {
     height: 44px;
     Slash {
         slant: 10px;
-        fill: input.has-focus ? rgba(211, 80, 120, 0.08) : Theme.ink.with-alpha(0.05);
+        fill: input.has-focus ? Theme.accent.with-alpha(0.08) : Theme.ink.with-alpha(0.05);
     }
 
     Rectangle {
@@ -21,7 +21,7 @@ export component InputBox inherits Rectangle {
         height: 1px;
         width: parent.width - 10px;
         x: 0;
-        background: input.has-focus ? Theme.pink : Theme.ink.with-alpha(0.16);
+        background: input.has-focus ? Theme.accent : Theme.ink.with-alpha(0.16);
     }
 
     input := TextInput {
@@ -50,6 +50,9 @@ export component InputBox inherits Rectangle {
 // The state of the launch, where the design had "not connected".
 export component RunNotice inherits Rectangle {
     in property <bool> here;
+    // Over the hero: the dark theme's colors in both themes.
+    in property <bool> on-image;
+    property <bool> light: Theme.light && !root.on-image;
     // "idle" (nothing for this game), "launching", "running", "stopping", "error".
     property <string> run: root.here ? Rt.run-state : "idle";
     // The open game's install, update or uninstall, while it runs and after.
@@ -79,12 +82,12 @@ export component RunNotice inherits Rectangle {
         : "Ready · mode \{Store.mode}" + (Rt.profile != "" ? " · profile \{Rt.profile}" : "");
     property <color> tone: !Rt.binary-found || root.state == "error" ? #F05A6E
         : root.state == "running" ? #4ADE80
-        : root.state == "idle" ? Theme.text-muted : #F2B544;
+        : root.state == "idle" ? (root.on-image ? #8A93B5 : Theme.text-muted) : #F2B544;
     out property <length> natural: row.preferred-width;
     height: max(34px, label.preferred-height + 16px);
     Slash {
         slant: 10px;
-        fill: root.tone.with-alpha(Theme.light ? 0.2 : 0.12);
+        fill: root.tone.with-alpha(root.light ? 0.2 : 0.12);
     }
 
     row := HorizontalLayout {
@@ -102,7 +105,7 @@ export component RunNotice inherits Rectangle {
         label := Text {
             text: root.label;
             font-size: 13px;
-            color: root.state == "error" || !Rt.binary-found ? (Theme.light ? #A0182E : #FFB3BD) : root.state == "running" ? Theme.ok-text : root.state == "idle" ? Theme.text-mid : Theme.warn-text;
+            color: root.state == "error" || !Rt.binary-found ? (root.light ? #A0182E : #FFB3BD) : root.state == "running" ? (root.light ? Theme.ok-text : #A7F0C2) : root.state == "idle" ? (root.light ? Theme.text-mid : #B9C0D8) : (root.light ? Theme.warn-text : #F5D49A);
             vertical-alignment: center;
             wrap: word-wrap;
         }
@@ -367,7 +370,7 @@ component ProfileRow inherits Rectangle {
     property <bool> selected: Rt.profile == root.profile.name;
     height: 40px;
     border-radius: 4px;
-    background: root.selected ? rgba(211, 80, 120, 0.14) : touch.has-hover ? Theme.ink.with-alpha(0.06) : transparent;
+    background: root.selected ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.ink.with-alpha(0.06) : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -383,7 +386,7 @@ component ProfileRow inherits Rectangle {
             text: root.profile.name;
             font-size: 14px;
             font-weight: 600;
-            color: root.selected ? Theme.pink-text : Theme.text;
+            color: root.selected ? Theme.accent-text : Theme.text;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;

@@ -5,7 +5,8 @@ import { Theme, GameItem, Store } from "theme.slint";
 import { Slash, Icon, SlashButton, ButtonKind, NavMetrics } from "widgets.slint";
 
 export global Nav {
-    // 0 home, 1 library, 2 settings, 3 game page, 4 button gallery.
+    // 0 home, 1 library, 2 settings, 3 game page, 4 button gallery,
+    // 5 42 student projects, 6 launchers.
     in-out property <int> page: 0;
     in-out property <bool> collapsed;
     in-out property <length> scroll-y;
@@ -122,7 +123,7 @@ component Entry inherits Rectangle {
         Rectangle {
             border-radius: 4px;
             border-width: 2px;
-            border-color: root.selected ? Theme.pink : root.hovered && root.collapsed ? Theme.ink.with-alpha(0.35) : transparent;
+            border-color: root.selected ? Theme.accent : root.hovered && root.collapsed ? Theme.ink.with-alpha(0.35) : transparent;
             animate border-color { duration: Theme.switching ? 0ms : NavMetrics.duration; }
         }
     }
@@ -197,14 +198,14 @@ export component Sidebar inherits Rectangle {
         property <bool> focused: input.has-focus;
         Slash {
             slant: 10px;
-            fill: search.focused ? rgba(211, 80, 120, 0.07) : Theme.ink.with-alpha(0.03);
+            fill: search.focused ? Theme.accent.with-alpha(0.07) : Theme.ink.with-alpha(0.03);
         }
 
         Rectangle {
             y: 0;
             x: 10px;
             height: 1px;
-            background: search.focused ? Theme.pink : Theme.ink.with-alpha(0.12);
+            background: search.focused ? Theme.accent : Theme.ink.with-alpha(0.12);
         }
 
         Rectangle {
@@ -212,14 +213,14 @@ export component Sidebar inherits Rectangle {
             x: 0;
             width: parent.width - 10px;
             height: 1px;
-            background: search.focused ? Theme.pink : Theme.ink.with-alpha(0.12);
+            background: search.focused ? Theme.accent : Theme.ink.with-alpha(0.12);
         }
 
         Icon {
             x: 14px;
             source: @image-url("assets/icons/search.svg");
             size: 16px;
-            colorize: search.focused ? Theme.pink-text : Theme.text-muted;
+            colorize: search.focused ? Theme.accent-text : Theme.text-muted;
         }
 
         input := TextInput {

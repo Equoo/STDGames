@@ -18,7 +18,7 @@ export component HomePage inherits VerticalLayout {
             alignment: end;
             Eyebrow {
                 text: "RANDOM PICK";
-                color: Theme.pink-text;
+                color: Theme.accent-text;
             }
 
             Heading {
@@ -59,11 +59,17 @@ export component HomePage inherits VerticalLayout {
             background: @linear-gradient(90deg, rgba(3, 10, 28, 0.92) 0%, rgba(3, 10, 28, 0.55) 45%, rgba(3, 10, 28, 0) 75%);
         }
 
+        Rectangle {
+            background: @linear-gradient(0deg, rgba(3, 10, 28, 0.75) 0%, rgba(3, 10, 28, 0) 55%);
+        }
+
+        // In the bottom left corner, the buttons last.
         VerticalLayout {
-            x: 40px;
-            width: min(520px, parent.width - 80px);
-            spacing: 18px;
-            alignment: center;
+            x: 28px;
+            width: min(640px, parent.width - 56px);
+            padding-bottom: 28px;
+            spacing: 14px;
+            alignment: end;
             Text {
                 text: Store.featured.name;
                 font-family: Theme.title-font;
@@ -161,11 +167,11 @@ export component HomePage inherits VerticalLayout {
                 width: 56px;
                 height: 56px;
                 border-radius: 28px;
-                background: rgba(211, 80, 120, 0.18);
+                background: Theme.accent.with-alpha(0.18);
                 Icon {
                     source: @image-url("../assets/icons/heart.svg");
                     size: 24px;
-                    colorize: Theme.pink-text;
+                    colorize: Theme.accent-text;
                 }
             }
 
