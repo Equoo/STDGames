@@ -53,6 +53,7 @@ mod reveal;
 mod runtime;
 mod state;
 mod tray;
+mod xembed;
 
 use std::{
     cell::{Cell, RefCell},

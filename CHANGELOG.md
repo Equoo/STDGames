@@ -69,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the game page's notice, and on every page in a toast at the bottom right
   with its progress; installs and updates show there too. A click opens the
   log, where the progress bar takes one line instead of hundreds.
-- UI: a tray icon (StatusNotifierItem, via `ksni`). Its tooltip and menu say
+- UI: a tray icon (StatusNotifierItem, via `ksni`; in an X11 tray, such as
+  polybar's or i3bar's, where there is none, without the tooltip). Its tooltip and menu say
   what runs and downloads; its menu shows the window, stops the game, or quits
   (stopping the game first). Closing the window keeps the launcher in the tray
   (Settings → Appearance → Close button, kept in `gui.toml`); without a tray,

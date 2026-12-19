@@ -5353,6 +5353,7 @@ dependencies = [
 name = "stdg-ui"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "anyhow",
  "arboard",
  "i-slint-renderer-skia",
@@ -5368,6 +5369,7 @@ dependencies = [
  "tempfile",
  "toml",
  "ureq",
+ "x11rb",
  "zeroize",
 ]
 
