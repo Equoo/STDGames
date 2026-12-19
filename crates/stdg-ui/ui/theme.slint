@@ -24,15 +24,15 @@ export global Theme {
     out property <color> text-disabled: root.light ? #A69DBA : #5E6685;
     // Unselected nav tabs: readable, a step under the active one.
     out property <color> nav-idle: root.light ? #4F4268 : #B3BBD6;
-    // The accent: pink on dark, blue on light.
-    out property <color> accent: root.light ? #2F7FC1 : #D35078;
-    out property <color> accent-text: root.light ? #1F5F99 : #F08AAE;
-    out property <color> accent-strong: root.light ? #164B7A : #FFB3CB;
+    // The accent: blue on dark, pink on light.
+    out property <color> accent: root.light ? #D35078 : #4A9BD9;
+    out property <color> accent-text: root.light ? #B3305F : #8FC3E8;
+    out property <color> accent-strong: root.light ? #8E1F4A : #BFE0F6;
     // The same over a picture, dark in both themes.
-    out property <color> accent-on-image: root.light ? #8FC3E8 : #F08AAE;
-    out property <color> accent-on-image-hover: root.light ? #BFE0F6 : #FFB3CB;
-    out property <color> play: root.light ? #2670B0 : #C2416A;
-    out property <color> play-pressed: root.light ? #1D5A90 : #A8325A;
+    out property <color> accent-on-image: root.light ? #F08AAE : #8FC3E8;
+    out property <color> accent-on-image-hover: root.light ? #FFB3CB : #BFE0F6;
+    out property <color> play: root.light ? #C2416A : #2670B0;
+    out property <color> play-pressed: root.light ? #A8325A : #1D5A90;
     out property <color> link: root.light ? #2B6A9E : #8FC3E8;
     out property <color> steam: root.light ? #D3E4F2 : #1B3150;
     out property <color> steam-hover: root.light ? #BDD6EC : #25446E;
@@ -47,7 +47,7 @@ export global Theme {
     out property <color> card-hover: root.light ? rgba(255, 255, 255, 0.9) : rgba(24, 32, 78, 0.9);
     // Opaque: nothing of the page may show through an open menu.
     out property <color> menu: root.light ? rgb(250, 246, 255) : rgb(9, 14, 40);
-    out property <color> chip-selected: root.light ? #CFE3F5 : #5C165B;
+    out property <color> chip-selected: root.light ? #F5CFDD : #1B3F6B;
     out property <color> warn-fill: root.light ? rgba(242, 181, 68, 0.22) : rgba(242, 181, 68, 0.12);
     out property <color> warn-text: root.light ? #7A4E00 : #F5D49A;
     out property <color> ok-fill: root.light ? rgba(74, 222, 128, 0.22) : rgba(74, 222, 128, 0.12);
@@ -55,7 +55,7 @@ export global Theme {
     out property <color> accent-soft: root.light ? rgba(55, 34, 205, 0.14) : rgba(55, 34, 205, 0.35);
     out property <color> accent-icon: root.light ? #3722CD : #C9C2FF;
     // Selected tabs and rows, the video's progress.
-    property <color> bar-end: root.light ? #2F7FC1 : #D35078;
+    property <color> bar-end: root.light ? #D35078 : #4A9BD9;
     out property <brush> bar-h: @linear-gradient(90deg, #5BA9DB 0%, #3722CD 50%, root.bar-end 100%);
     out property <brush> bar-v: @linear-gradient(180deg, #5BA9DB 0%, #3722CD 50%, root.bar-end 100%);
 

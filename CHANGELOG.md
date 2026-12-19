@@ -26,8 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- UI: the accent (lines, buttons, selections) is blue in the light theme; it
-  stays pink in the dark one.
+- UI: the accent (lines, buttons, selections) is blue in the dark theme; it
+  stays pink in the light one.
 - UI: game cards, in the library and on Home, are the whole banner, larger,
   with the name and tags on it; an image of another shape is fitted, not
   cropped. The running game is marked. Hovering a card plays the game's first
@@ -289,6 +289,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- UI: videos jumped back a couple of frames now and then on machines with two
+  GPUs; the window is drawn with OpenGL first, Vulkan only without it.
+- UI: buttons follow their text's width: the launch mode's arrow left its
+  button with a longer mode (`steamemu`).
+- UI: on the first launch, Home showed the first game and no picks once the
+  server's configs arrived, instead of a random pick.
 - An install on a slow disk no longer fails with "`<id>.state`: No such file or
   directory": several threads could save its progress at once.
 - LAN sharing no longer waits up to 40 ms per chunk (`TCP_NODELAY`).
