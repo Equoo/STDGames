@@ -207,7 +207,7 @@ fn block_picture(block: &Block) -> Option<Picture> {
 }
 
 /// What ffmpeg (or the player) opens for a source.
-fn location(source: &ImageSource) -> String {
+pub fn location(source: &ImageSource) -> String {
     match source {
         ImageSource::Url(url) => url.clone(),
         ImageSource::File(path) => path.display().to_string(),

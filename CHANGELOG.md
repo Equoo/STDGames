@@ -26,14 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- UI: the accent (lines, buttons, selections) is blue in the light theme; it
+  stays pink in the dark one.
 - UI: game cards, in the library and on Home, are the whole banner, larger,
   with the name and tags on it; an image of another shape is fitted, not
-  cropped. The running game is marked. Home's random pick has its title and
+  cropped. The running game is marked. Hovering a card plays the game's first
+  trailer, muted. Home's random pick has its title and
   buttons in the bottom left corner.
 - UI: on the game page, the tags are in the banner's top left corner and the
   actions on the banner, under the name.
-- UI: the game page shows trailers and screenshots in a page-wide carousel
-  again (neighbours beside the shown one, endless, moved by the wheel, the
+- UI: the game page ends with its trailers and screenshots in a page-wide
+  carousel again (neighbours beside the shown one, endless, moved by the
   arrows or a click), instead of a stage and a thumbnail strip.
 - The target and runner `native-linux` are now `linux`, and their defaults are
   read from `defaults/runners/linux.toml`. `target = { kind = "native-linux" }`

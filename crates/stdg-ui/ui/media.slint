@@ -241,8 +241,8 @@ export component MediaStage inherits Rectangle {
 
 // The carousel: the shown media large, its neighbours cropped beside it at
 // 40% of its width, in an endless loop. The shown one sits on the side it is
-// going to, as in the Svelte front's `Carousel.svelte`. The wheel, the arrows
-// and a click on a neighbour move it.
+// going to, as in the Svelte front's `Carousel.svelte`. The arrows and a
+// click on a neighbour move it; the wheel scrolls the page, as elsewhere.
 export component MediaCarousel inherits Rectangle {
     // Passed in, not read from `width` (a binding loop).
     in property <length> avail;
@@ -267,7 +267,6 @@ export component MediaCarousel inherits Rectangle {
     property <float> side-target: 1;
     // Off while another game's media replace these: nothing spins past.
     property <bool> moving;
-    property <duration> last-wheel: -1s;
 
     property <float> pos: root.target;
     property <float> side: root.side-target;
@@ -311,21 +310,8 @@ export component MediaCarousel inherits Rectangle {
     border-radius: 20px;
     clip: true;
 
-    // Holds the rest: it stays hovered over them, and gets their wheel.
+    // Holds the rest: it stays hovered over them.
     hover := TouchArea {
-        scroll-event(event) => {
-            // One media: the page scrolls.
-            if root.count < 2 || event.delta-y == 0px {
-                return reject;
-            }
-            // A touchpad sends many small events: one step at a time.
-            if animation-tick() - root.last-wheel >= 120ms {
-                root.last-wheel = animation-tick();
-                root.go(event.delta-y < 0px ? 1 : -1);
-            }
-            accept
-        }
-
         for slot in root.slots: card := Rectangle {
             property <MediaItem> item: Store.media[mod(slot, max(1, root.count))];
             property <bool> active: slot == root.shown-slot;
@@ -373,8 +359,9 @@ export component MediaCarousel inherits Rectangle {
             }
         }
 
+        // On the carousel's edges: they stay put while the media move.
         if root.count > 1: MediaButton {
-            x: root.pivot + 12px;
+            x: 8px;
             y: (parent.height - self.height) / 2;
             icon: @image-url("assets/icons/chevron-left.svg");
             opacity: hover.has-hover ? 1 : 0;
@@ -384,7 +371,7 @@ export component MediaCarousel inherits Rectangle {
             }
         }
         if root.count > 1: MediaButton {
-            x: root.pivot + root.active-w - self.width - 12px;
+            x: parent.width - self.width - 8px;
             y: (parent.height - self.height) / 2;
             icon: @image-url("assets/icons/chevron-right.svg");
             opacity: hover.has-hover ? 1 : 0;

@@ -93,6 +93,8 @@ export component AppWindow inherits Window {
     out property <bool> run-toast: toast.run-shown;
     out property <bool> task-toast: toast.task-shown;
     out property <bool> strip-shown: game.strip-shown;
+    // The carousel's top in the page, under the header.
+    out property <length> media-y: root.header-height + game.media-y;
     out property <length> max-scroll: max(0px, scroller.content-height - scroller.height);
 
     changed width => {

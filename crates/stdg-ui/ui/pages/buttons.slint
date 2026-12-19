@@ -68,7 +68,7 @@ component Tile inherits HorizontalLayout {
         Rectangle {
             border-radius: 4px;
             border-width: 2px;
-            border-color: root.state >= 2 ? Theme.pink : root.state == 1 ? Theme.ink.with-alpha(0.35) : transparent;
+            border-color: root.state >= 2 ? Theme.accent : root.state == 1 ? Theme.ink.with-alpha(0.35) : transparent;
         }
 
         if root.state == 3: Rectangle {

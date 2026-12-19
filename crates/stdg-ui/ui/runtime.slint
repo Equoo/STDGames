@@ -4,7 +4,7 @@
 import { Theme, Store, Rt, LogLine, Profile } from "theme.slint";
 import { SlashButton, ButtonKind, Panel, Eyebrow, Slash, Icon, CutCorner, Selectable } from "widgets.slint";
 
-// A one-line text field on a slash, pink when focused.
+// A one-line text field on a slash, its line in the accent when focused.
 export component InputBox inherits Rectangle {
     in property <string> placeholder;
     in property <bool> secret;
@@ -13,7 +13,7 @@ export component InputBox inherits Rectangle {
     height: 44px;
     Slash {
         slant: 10px;
-        fill: input.has-focus ? rgba(211, 80, 120, 0.08) : Theme.ink.with-alpha(0.05);
+        fill: input.has-focus ? Theme.accent.with-alpha(0.08) : Theme.ink.with-alpha(0.05);
     }
 
     Rectangle {
@@ -21,7 +21,7 @@ export component InputBox inherits Rectangle {
         height: 1px;
         width: parent.width - 10px;
         x: 0;
-        background: input.has-focus ? Theme.pink : Theme.ink.with-alpha(0.16);
+        background: input.has-focus ? Theme.accent : Theme.ink.with-alpha(0.16);
     }
 
     input := TextInput {
@@ -370,7 +370,7 @@ component ProfileRow inherits Rectangle {
     property <bool> selected: Rt.profile == root.profile.name;
     height: 40px;
     border-radius: 4px;
-    background: root.selected ? rgba(211, 80, 120, 0.14) : touch.has-hover ? Theme.ink.with-alpha(0.06) : transparent;
+    background: root.selected ? Theme.accent.with-alpha(0.14) : touch.has-hover ? Theme.ink.with-alpha(0.06) : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -386,7 +386,7 @@ component ProfileRow inherits Rectangle {
             text: root.profile.name;
             font-size: 14px;
             font-weight: 600;
-            color: root.selected ? Theme.pink-text : Theme.text;
+            color: root.selected ? Theme.accent-text : Theme.text;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;

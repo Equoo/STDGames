@@ -144,14 +144,14 @@ component ProjectCard inherits Rectangle {
             }
         }
 
-        // The pink bar growing from the left on hover.
+        // The accent bar growing from the left on hover.
         Rectangle {
             x: 0;
             y: parent.height - 3px;
             height: 3px;
             width: root.hovered ? parent.width : 0;
             animate width { duration: 250ms; }
-            background: Theme.pink;
+            background: Theme.accent;
         }
 
         Rectangle {
@@ -200,11 +200,11 @@ component SubmitPanel inherits Panel {
                 width: 48px;
                 height: 48px;
                 border-radius: 24px;
-                background: rgba(211, 80, 120, 0.18);
+                background: Theme.accent.with-alpha(0.18);
                 Icon {
                     source: @image-url("../assets/icons/chat.svg");
                     size: 22px;
-                    colorize: Theme.pink-text;
+                    colorize: Theme.accent-text;
                 }
             }
         }

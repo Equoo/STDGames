@@ -18,7 +18,7 @@ export component HomePage inherits VerticalLayout {
             alignment: end;
             Eyebrow {
                 text: "RANDOM PICK";
-                color: Theme.pink-text;
+                color: Theme.accent-text;
             }
 
             Heading {
@@ -167,11 +167,11 @@ export component HomePage inherits VerticalLayout {
                 width: 56px;
                 height: 56px;
                 border-radius: 28px;
-                background: rgba(211, 80, 120, 0.18);
+                background: Theme.accent.with-alpha(0.18);
                 Icon {
                     source: @image-url("../assets/icons/heart.svg");
                     size: 24px;
-                    colorize: Theme.pink-text;
+                    colorize: Theme.accent-text;
                 }
             }
 

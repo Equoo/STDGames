@@ -71,7 +71,7 @@ component ActionItem inherits Rectangle {
     // Destructive (Uninstall): red text and icon.
     in property <bool> danger;
     callback clicked();
-    property <color> tone: root.danger ? (Theme.light ? #B4233A : #FF8A9A) : Theme.pink-text;
+    property <color> tone: root.danger ? (Theme.light ? #B4233A : #FF8A9A) : Theme.accent-text;
     height: root.subtitle == "" ? 44px : 54px;
     opacity: root.enabled ? 1 : 0.5;
     border-radius: 4px;
@@ -190,6 +190,8 @@ component PrimarySplit inherits Rectangle {
 // About, the full description.
 component AboutColumn inherits VerticalLayout {
     in property <length> column-width;
+    // Whatever it holds: the saves stay on the right edge.
+    min-width: root.column-width;
     spacing: 32px;
     alignment: start;
 
@@ -249,6 +251,8 @@ export component GamePage inherits Rectangle {
     // The open game's cloud or saves action. Installs, updates and
     // uninstalls are in the notice only.
     out property <bool> strip-shown: Rt.task-state != "" && Rt.task-game == Store.detail.item.id && Rt.task-kind != "install" && Rt.task-kind != "update" && Rt.task-kind != "uninstall";
+
+    out property <length> media-y: media-zone.y;
 
     height: layout.preferred-height;
     // Leaving the page stops the video.
@@ -503,24 +507,13 @@ export component GamePage inherits Rectangle {
             }
         }
 
-        // The screenshots and videos, as wide as the page.
-        if Store.media.length > 0: VerticalLayout {
-            padding-left: 56px;
-            padding-right: 56px;
-            padding-top: 24px;
-            padding-bottom: 24px;
-            MediaCarousel {
-                avail: root.avail - 112px;
-            }
-        }
-
         // About | saves; stacked when the page is narrow
         // (the left column would get under 420px beside the 320px panel).
         if root.avail - 112px - 32px - 320px >= 420px: HorizontalLayout {
             padding-left: 56px;
             padding-right: 56px;
-            padding-top: Store.media.length > 0 ? 8px : 24px;
-            padding-bottom: 48px;
+            padding-top: 24px;
+            padding-bottom: Store.media.length > 0 ? 32px : 48px;
             spacing: 32px;
             AboutColumn {
                 horizontal-stretch: 1;
@@ -537,14 +530,26 @@ export component GamePage inherits Rectangle {
         if root.avail - 112px - 32px - 320px < 420px: VerticalLayout {
             padding-left: 56px;
             padding-right: 56px;
-            padding-top: Store.media.length > 0 ? 8px : 24px;
-            padding-bottom: 48px;
+            padding-top: 24px;
+            padding-bottom: Store.media.length > 0 ? 32px : 48px;
             spacing: 32px;
             AboutColumn {
                 column-width: root.avail - 112px;
             }
 
             SavesPanel { }
+        }
+
+        // Last, the screenshots and videos, as wide as the page.
+        media-zone := VerticalLayout {
+            if Store.media.length > 0: VerticalLayout {
+                padding-left: 56px;
+                padding-right: 56px;
+                padding-bottom: 48px;
+                MediaCarousel {
+                    avail: root.avail - 112px;
+                }
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 // Game cards and the grid that lays them out.
 
-import { Theme, GameItem, Store } from "theme.slint";
+import { Theme, GameItem, Store, Player } from "theme.slint";
 import { Slash, Icon } from "widgets.slint";
 
 export global CardMetrics {
@@ -10,12 +10,29 @@ export global CardMetrics {
 
 // A game's card: the banner over the whole card, the name and tags on
 // it. The image is never cropped: one
-// of another shape is fitted over a dimmed copy of itself.
+// of another shape is fitted over a dimmed copy of itself. Hovered a moment,
+// it plays the game's first trailer, muted and looping.
 component GameCard inherits Rectangle {
     in property <GameItem> game;
     callback clicked();
     property <bool> hovered: touch.has-hover;
     property <bool> running: Store.running && Store.running-id == root.game.id;
+    // The game may have two cards (picks and favorites): only this one.
+    property <bool> previewing: root.hovered && root.game.video != "" && Player.url == root.game.video;
+
+    // Not at once: crossing the grid starts nothing.
+    Timer {
+        interval: 350ms;
+        running: root.hovered && root.game.video != "" && Player.url != root.game.video;
+        triggered => {
+            Player.play(root.game.video, true);
+        }
+    }
+    changed hovered => {
+        if !root.hovered && root.game.video != "" && Player.url == root.game.video {
+            Player.stop();
+        }
+    }
 
     Rectangle {
         y: root.hovered ? -5px : 0px;
@@ -25,7 +42,7 @@ component GameCard inherits Rectangle {
         background: root.hovered ? Theme.card-hover : Theme.card;
         drop-shadow-offset-y: 10px;
         drop-shadow-blur: 20px;
-        drop-shadow-color: root.hovered ? Theme.pink.with-alpha(0.3) : transparent;
+        drop-shadow-color: root.hovered ? Theme.accent.with-alpha(0.3) : transparent;
         animate background, drop-shadow-color { duration: Theme.switching ? 0ms : 300ms; }
 
         art := Rectangle {
@@ -58,6 +75,16 @@ component GameCard inherits Rectangle {
                 color: rgba(232, 236, 247, 0.35);
                 horizontal-alignment: center;
                 vertical-alignment: center;
+            }
+
+            // The trailer, over the image once its first frame is there.
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.previewing ? Player.frame : @image-url("");
+                image-fit: cover;
+                opacity: root.previewing && Player.state == "playing" ? 1 : 0;
+                animate opacity { duration: root.previewing ? 250ms : 0ms; }
             }
 
             // The name and tags, on a shade: white in both themes.
@@ -137,14 +164,14 @@ component GameCard inherits Rectangle {
                 }
             }
 
-            // The pink bar growing from the left on hover.
+            // The accent bar growing from the left on hover.
             Rectangle {
                 x: 0;
                 y: parent.height - 3px;
                 height: 3px;
                 width: root.hovered ? parent.width : 0px;
                 animate width { duration: 250ms; }
-                background: Theme.pink;
+                background: Theme.accent;
             }
         }
 
@@ -152,7 +179,7 @@ component GameCard inherits Rectangle {
         Rectangle {
             border-radius: 10px;
             border-width: 1px;
-            border-color: root.hovered ? Theme.pink.with-alpha(0.55) : Theme.ink.with-alpha(0.1);
+            border-color: root.hovered ? Theme.accent.with-alpha(0.55) : Theme.ink.with-alpha(0.1);
             animate border-color { duration: Theme.switching ? 0ms : 300ms; }
         }
     }
@@ -160,6 +187,10 @@ component GameCard inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
+            // The page shows the trailer itself.
+            if root.previewing {
+                Player.stop();
+            }
             root.clicked();
         }
     }
@@ -180,6 +211,11 @@ export component CardGrid inherits Rectangle {
     property <int> rows: min(root.max-rows, ceil(root.items.length / root.cols));
     width: root.avail;
     height: root.rows * root.card-h + max(0, root.rows - 1) * root.row-gap;
+
+    // New cards: the hovered one went without saying so.
+    changed items => {
+        Player.stop();
+    }
 
     for game[i] in root.items: GameCard {
         visible: floor(i / root.cols) < root.rows;

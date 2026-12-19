@@ -95,11 +95,11 @@ export component CutCorner inherits Path {
     Close { }
 }
 
-// A panel: one cut corner and a 2px pink top line (clipped by the corner too).
+// A panel: one cut corner and a 2px accent top line (clipped by the corner too).
 export component Panel inherits Rectangle {
     in property <brush> fill: Theme.panel;
     in property <length> cut: 20px;
-    in property <brush> line: rgba(211, 80, 120, 0.5);
+    in property <brush> line: Theme.accent.with-alpha(0.5);
     CutCorner {
         cut: root.cut;
         fill: root.fill;
@@ -230,9 +230,9 @@ export component SlashButton inherits Rectangle {
         sunken: false,
         glow: false,
     } : root.kind == ButtonKind.favorite && (root.selected || root.pressed) ? {
-        fill: root.hovered ? rgba(211, 80, 120, 0.30) : rgba(211, 80, 120, 0.20),
-        text: root.on-image ? (root.hovered ? #FFB3CB : #F08AAE) : root.hovered ? Theme.pink-light : Theme.pink-text,
-        outline: root.hovered ? rgba(211, 80, 120, 0.8) : rgba(211, 80, 120, 0.55),
+        fill: root.hovered ? Theme.accent.with-alpha(0.30) : Theme.accent.with-alpha(0.20),
+        text: root.on-image ? (root.hovered ? Theme.accent-on-image-hover : Theme.accent-on-image) : root.hovered ? Theme.accent-strong : Theme.accent-text,
+        outline: root.hovered ? Theme.accent.with-alpha(0.8) : Theme.accent.with-alpha(0.55),
         edge: transparent,
         nudge: 0,
         highlight: transparent,
@@ -240,7 +240,7 @@ export component SlashButton inherits Rectangle {
         glow: false,
     } : root.kind == ButtonKind.favorite ? {
         fill: root.ov.with-alpha(root.hovered ? 0.13 : 0.07),
-        text: root.on-image ? (root.hovered ? #F08AAE : #E8ECF7) : root.hovered ? Theme.pink-text : Theme.text,
+        text: root.on-image ? (root.hovered ? Theme.accent-on-image : #E8ECF7) : root.hovered ? Theme.accent-text : Theme.text,
         outline: transparent,
         edge: transparent,
         nudge: 0,
@@ -248,8 +248,8 @@ export component SlashButton inherits Rectangle {
         sunken: false,
         glow: false,
     } : root.kind == ButtonKind.icon && (root.selected || root.pressed) ? {
-        fill: rgba(211, 80, 120, 0.20),
-        text: Theme.pink-text,
+        fill: Theme.accent.with-alpha(0.20),
+        text: Theme.accent-text,
         outline: transparent,
         edge: transparent,
         nudge: 0,
@@ -293,7 +293,7 @@ export component SlashButton inherits Rectangle {
             background: Theme.play;
             drop-shadow-offset-y: 6px;
             drop-shadow-blur: 18px;
-            drop-shadow-color: root.look.glow ? rgba(211, 80, 120, 0.55) : transparent;
+            drop-shadow-color: root.look.glow ? Theme.accent.with-alpha(0.55) : transparent;
             animate drop-shadow-color { duration: Theme.switching ? 0ms : 150ms; }
             // Hidden once the shadow faded: disabled slashes are translucent.
             visible: root.big && !root.disabled && !root.pressed && (root.look.glow || root.hovered);
@@ -442,11 +442,11 @@ export component FilterChip inherits Rectangle {
 
     if root.selected: SlashEdge {
         slant: 7px;
-        fill: Theme.pink;
+        fill: Theme.accent;
     }
     label := Text {
         text: root.text;
-        color: root.more ? Theme.link : root.selected ? Theme.pink-light : root.hovered ? Theme.strong : Theme.text-soft;
+        color: root.more ? Theme.link : root.selected ? Theme.accent-strong : root.hovered ? Theme.strong : Theme.text-soft;
         font-size: 13px;
         font-weight: root.more ? 600 : 500;
         horizontal-alignment: center;
@@ -557,7 +557,7 @@ export component Selectable inherits TextInput {
     read-only: true;
     single-line: false;
     wrap: word-wrap;
-    selection-background-color: Theme.pink.with-alpha(0.45);
+    selection-background-color: Theme.accent.with-alpha(0.45);
     selection-foreground-color: Theme.strong;
 }
 

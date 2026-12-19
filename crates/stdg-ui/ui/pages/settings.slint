@@ -69,10 +69,10 @@ component ThemeCard inherits Rectangle {
         text: root.label;
         font-size: 14px;
         font-weight: 600;
-        color: root.active ? Theme.pink-text : Theme.text-soft;
+        color: root.active ? Theme.accent-text : Theme.text-soft;
     }
 
-    // Pink corner brackets on the active theme.
+    // Accent corner brackets on the active theme.
     if root.active: Rectangle {
         x: 4px;
         y: 4px;
@@ -83,7 +83,7 @@ component ThemeCard inherits Rectangle {
             y: 0;
             width: 18px;
             height: 2px;
-            background: Theme.pink;
+            background: Theme.accent;
         }
 
         Rectangle {
@@ -91,7 +91,7 @@ component ThemeCard inherits Rectangle {
             y: 0;
             width: 2px;
             height: 18px;
-            background: Theme.pink;
+            background: Theme.accent;
         }
 
         Rectangle {
@@ -99,7 +99,7 @@ component ThemeCard inherits Rectangle {
             y: parent.height - 2px;
             width: 18px;
             height: 2px;
-            background: Theme.pink;
+            background: Theme.accent;
         }
 
         Rectangle {
@@ -107,7 +107,7 @@ component ThemeCard inherits Rectangle {
             y: parent.height - 18px;
             width: 2px;
             height: 18px;
-            background: Theme.pink;
+            background: Theme.accent;
         }
     }
 
@@ -284,7 +284,7 @@ component AppearancePanel inherits Panel {
                 height: 22px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 11px;
-                background: tray-row.on ? Theme.pink : Theme.ink.with-alpha(0.16);
+                background: tray-row.on ? Theme.accent : Theme.ink.with-alpha(0.16);
                 opacity: Store.tray-available ? 1 : 0.5;
                 animate background { duration: 150ms; }
                 Rectangle {

@@ -2268,6 +2268,21 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         .index_of(&name)
         .map(|i| state.borrow().id_of(i))
         .ok_or_else(|| anyhow::anyhow!("no {name}"))?;
+    // Hovering its card plays its trailer, until the pointer leaves.
+    page(&ui, 1, false);
+    pointer(&ui, 480.0, 360.0);
+    frames(&ui, 100);
+    anyhow::ensure!(player.get_url().is_empty(), "the preview started at once");
+    let previewed = wait_for(&ui, 30_000, |ui| {
+        ui.global::<Player>().get_state() == "playing"
+    });
+    anyhow::ensure!(previewed, "no preview: {}", player.get_error());
+    let _ = wait_for(&ui, 2000, |_| false);
+    save(dir, "media-card-preview", &ui)?;
+    pointer(&ui, 5000.0, 5000.0);
+    frames(&ui, 100);
+    anyhow::ensure!(player.get_url().is_empty(), "the preview did not stop");
+    println!("card preview: played, then stopped");
     store.invoke_open_game(id);
     page(&ui, 3, false);
     let loaded = |ui: &AppWindow| {
@@ -2295,16 +2310,18 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
             .count(),
     );
     let nav = ui.global::<Nav>();
+    // The carousel ends the page; `middle` is its center once scrolled there.
+    let at_carousel = -ui.get_max_scroll();
+    let middle = ui.get_media_y() + at_carousel + 188.0;
     let shot = |name: &str, scroll: f32| -> anyhow::Result<()> {
         nav.set_scroll_y(scroll);
         frames(&ui, 100);
         save(dir, name, &ui)
     };
-    shot("media-page", -336.0)?;
+    shot("media-page", at_carousel)?;
 
     // By pointer and keys, as a user would (carousel at x 336..1384; going
-    // forward, the shown media at x 667..1336, the previous one at 384..652;
-    // y 242..618 with a scroll of -336).
+    // forward, the shown media at x 667..1336, the previous one at 384..652).
     let key = |text: slint::platform::Key| {
         let text: slint::SharedString = text.into();
         ui.window()
@@ -2315,16 +2332,16 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
     };
     let wheel = |delta_y: f32| {
         ui.window().dispatch_event(WindowEvent::PointerScrolled {
-            position: LogicalPosition::new(1001.0, 430.0),
+            position: LogicalPosition::new(1001.0, middle),
             delta_x: 0.0,
             delta_y,
         });
         frames(&ui, 1000);
     };
-    nav.set_scroll_y(-336.0);
+    nav.set_scroll_y(at_carousel);
     frames(&ui, 100);
     let count = media.row_count() as i32;
-    click(&ui, 1001.0, 430.0);
+    click(&ui, 1001.0, middle);
     let clicked = wait_for(&ui, 30_000, |ui| {
         ui.global::<Player>().get_state() == "playing"
     });
@@ -2333,38 +2350,41 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         store.get_media_index(),
         player.get_state(),
     );
-    click(&ui, 1001.0, 430.0);
+    click(&ui, 1001.0, middle);
     frames(&ui, 50);
     println!("click the video: {}", player.get_state());
-    shot("media-click-paused", -336.0)?;
+    shot("media-click-paused", at_carousel)?;
     // The previous media, round the loop, then back: the arrows, the wheel.
-    click(&ui, 518.0, 430.0);
+    click(&ui, 518.0, middle);
     frames(&ui, 250);
     save(dir, "media-carousel-moving", &ui)?;
     frames(&ui, 1000);
     save(dir, "media-carousel-back", &ui)?;
     let back = store.get_media_index();
     anyhow::ensure!(back == count - 1, "click the neighbour: index {back}");
-    wheel(-60.0);
-    let (index, scroll) = (store.get_media_index(), nav.get_scroll_y());
-    println!(
-        "neighbour, wheel down: index {index}, page at {scroll}, player {:?}",
-        player.get_state()
-    );
-    anyhow::ensure!(index == 0 && (scroll + 336.0).abs() < 0.5, "the wheel");
+    // The wheel scrolls the page, never the carousel.
     wheel(60.0);
-    wheel(-60.0);
-    anyhow::ensure!(store.get_media_index() == 0, "the wheel, up and down");
+    let (index, scroll) = (store.get_media_index(), nav.get_scroll_y());
+    println!("neighbour, wheel up: index {index}, page from {at_carousel} to {scroll}");
+    anyhow::ensure!(index == back, "the wheel moved the carousel to {index}");
+    anyhow::ensure!(scroll > at_carousel, "the wheel did not scroll the page");
+    nav.set_scroll_y(at_carousel);
+    frames(&ui, 100);
+    // Forward again, round the loop: its own neighbour on the right.
+    click(&ui, 1202.0, middle);
+    frames(&ui, 1000);
+    let index = store.get_media_index();
+    anyhow::ensure!(index == 0, "click the next one: index {index}");
     let shown = (count - 1).min(5);
     for _ in 0..shown {
-        click(&ui, 1304.0, 430.0);
+        click(&ui, 1356.0, middle);
         frames(&ui, 30);
     }
     let index = store.get_media_index();
     anyhow::ensure!(index == shown, "right arrow: index {index}, not {shown}");
     frames(&ui, 1000);
-    shot("media-carousel-forward", -336.0)?;
-    click(&ui, 1001.0, 430.0);
+    shot("media-carousel-forward", at_carousel)?;
+    click(&ui, 1001.0, middle);
     frames(&ui, 300);
     println!(
         "click screenshot {}: viewer open {}",
@@ -2409,7 +2429,7 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         player.get_position(),
         player.get_duration()
     );
-    shot("media-trailer-playing", -336.0)?;
+    shot("media-trailer-playing", at_carousel)?;
     player.invoke_toggle();
     let paused_at = player.get_position();
     real(1500);
@@ -2418,7 +2438,7 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         player.get_state(),
         player.get_position()
     );
-    shot("media-trailer-paused", -336.0)?;
+    shot("media-trailer-paused", at_carousel)?;
     player.invoke_toggle();
     real(1500);
     println!(
@@ -2450,7 +2470,7 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
     save(dir, "media-viewer-screenshot", &ui)?;
     store.set_viewer_open(false);
     frames(&ui, 200);
-    shot("media-carousel-screenshot", -336.0)?;
+    shot("media-carousel-screenshot", at_carousel)?;
 
     // The description, and one of its muted loops.
     shot("media-description", -1500.0)?;

@@ -719,6 +719,12 @@ fn entry(index: usize, game: library::GameEntry) -> Entry {
         hero: hero.unwrap_or_default(),
         has_logo: logo.is_some(),
         logo: logo.unwrap_or_default(),
+        video: meta
+            .movies
+            .first()
+            .map(|movie| gallery::location(&movie.source))
+            .unwrap_or_default()
+            .into(),
     };
     let config = &game.config;
     let platform = match &config.target {
