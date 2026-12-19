@@ -80,6 +80,9 @@ pub struct State {
     seed: u64,
 }
 
+/// Games under Home's "More picks".
+const PICKS: usize = 5;
+
 impl State {
     fn load() -> Self {
         let mut state = Self {
@@ -94,7 +97,6 @@ impl State {
         let prefs = prefs::load();
         state.favorites = prefs.favorites;
         state.rescan();
-        state.reshuffle();
         state
     }
 
@@ -103,6 +105,11 @@ impl State {
     fn rescan(&mut self) {
         let current = self.current.map(|i| self.entries[i].item.id.clone());
         let featured = self.entries.get(self.featured).map(|e| e.item.id.clone());
+        let picks: Vec<SharedString> = self
+            .picks
+            .iter()
+            .filter_map(|&i| self.entries.get(i).map(|e| e.item.id.clone()))
+            .collect();
         let scan = library::scan_with(&self.dirs, self.server.as_ref());
         for error in &scan.errors {
             eprintln!("skipped config: {error}");
@@ -117,8 +124,16 @@ impl State {
             id.and_then(|id| self.entries.iter().position(|e| e.item.id == id))
         };
         self.current = find(current);
-        self.featured = find(featured).unwrap_or(0);
-        self.picks.retain(|&i| i < self.entries.len());
+        // Out of range: drawn again below.
+        self.featured = find(featured).unwrap_or(usize::MAX);
+        self.picks = picks.into_iter().filter_map(|id| find(Some(id))).collect();
+        // Also once the server's configs arrive: on the first launch, there
+        // was nothing to draw from until then.
+        if self.picks.len() < PICKS.min(self.entries.len().saturating_sub(1))
+            || self.featured >= self.entries.len()
+        {
+            self.reshuffle();
+        }
 
         let scan = projects::scan(&self.project_dirs);
         for error in &scan.errors {
@@ -202,7 +217,7 @@ impl State {
             let j = self.random() % (i + 1);
             rest.swap(i, j);
         }
-        rest.truncate(5);
+        rest.truncate(PICKS);
         self.picks = rest;
     }
 
@@ -872,7 +887,49 @@ pub fn cache_file_name(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::initials;
+    use super::{PICKS, State, initials};
+
+    /// On the first launch, the configs arrive after the first scan.
+    #[test]
+    fn home_is_drawn_again_once_games_arrive_then_kept() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut state = State {
+            seed: 42,
+            dirs: vec![dir.path().to_path_buf()],
+            ..State::default()
+        };
+        state.rescan();
+        assert!(state.entries.is_empty());
+        let add = |name: &str| {
+            std::fs::write(
+                dir.path().join(format!("{name}.toml")),
+                "target = { kind = \"windows\" }\nroot = \"/none\"\n\
+                 executable = \"a.exe\"\n[modes.steam]\nenabled = true\n",
+            )
+            .expect("write");
+        };
+        for i in 0..20 {
+            add(&format!("game{i:02}"));
+        }
+        state.rescan();
+        assert_eq!(state.entries.len(), 20);
+        assert_eq!(state.picks.len(), PICKS);
+        assert!(!state.picks.contains(&state.featured));
+        assert_ne!(state.featured, 0, "drawn, not the first (seeded)");
+
+        // A later scan moves the indices, not the games shown.
+        let shown = |s: &State| {
+            [s.featured]
+                .iter()
+                .chain(&s.picks)
+                .map(|&i| s.entries[i].item.id.clone())
+                .collect::<Vec<_>>()
+        };
+        let before = shown(&state);
+        add("a-new-one");
+        state.rescan();
+        assert_eq!(shown(&state), before);
+    }
 
     #[test]
     fn initials_follow_the_design() {

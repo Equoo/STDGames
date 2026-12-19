@@ -16,6 +16,9 @@ slint = { version = "1.19.1", default-features = false, features = [
 	"compat-1-2",
 	"backend-winit",
 	"renderer-skia",
+	# Tried before Vulkan: on a machine with two GPUs, Vulkan takes the fast one
+	# and shows frames out of order on a screen plugged into the other.
+	"renderer-skia-opengl",
 	"image-default-formats",
 	"accessibility",
 ] }

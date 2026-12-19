@@ -277,7 +277,35 @@ export component SlashButton inherits Rectangle {
     };
 
     height: root.big ? 56px : 44px;
-    width: root.kind == ButtonKind.icon ? root.height : content.preferred-width;
+    property <length> spacing: root.big ? 12px : 10px;
+    // Added up from the two measures below: the layout's own preferred width
+    // kept the first text's (the launch mode's arrow then left the button).
+    width: root.kind == ButtonKind.icon ? root.height : root.pad-left + root.pad-right
+        + (root.has-icon ? root.icon-size + root.spacing : 0px)
+        + (root.prefix != "" ? prefix-size.preferred-width + root.spacing : 0px)
+        + (root.text != "" ? text-size.preferred-width + root.spacing : 0px)
+        + (root.chevron ? 14px + root.spacing : 0px) - root.spacing;
+
+    // Slint 1.19.1 stops updating a measured text once its cache of measures is
+    // cleared (as the window opens): the measure only follows the text through
+    // that cache. `wrap` is read outside of it, so it is made to change with
+    // the text; on one line, its value does not matter.
+    prefix-size := Text {
+        visible: false;
+        text: root.prefix;
+        wrap: root.prefix == "" ? char-wrap : no-wrap;
+        font-size: 14px;
+    }
+
+    text-size := Text {
+        visible: false;
+        text: root.text;
+        wrap: root.text == "" ? char-wrap : no-wrap;
+        font-family: root.big ? Theme.title-font : "Inter";
+        font-size: root.big ? 26px : 14px;
+        font-weight: root.big ? 400 : 600;
+        letter-spacing: root.big ? 2.08px : 0;
+    }
 
     body := Rectangle {
         x: root.look.nudge;
@@ -357,7 +385,7 @@ export component SlashButton inherits Rectangle {
             padding-left: root.kind == ButtonKind.icon ? 0 : root.pad-left;
             padding-right: root.kind == ButtonKind.icon ? 0 : root.pad-right;
             padding-top: root.big ? 3px : 0;
-            spacing: root.big ? 12px : 10px;
+            spacing: root.spacing;
             alignment: center;
 
             if root.has-icon: Icon {

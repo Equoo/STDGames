@@ -593,7 +593,7 @@ impl Menu {
     const TEXT_X: f32 = 14.0;
     const FONT: f32 = 16.0;
     const INK: [u8; 3] = [0xe8, 0xec, 0xf8];
-    const PINK: [u8; 3] = [0xc7, 0x3e, 0x6b];
+    const ACCENT: [u8; 3] = [0x26, 0x70, 0xb0];
 
     fn new(font: FontRef<'static>, rows: Vec<Row>, scale: f32) -> Self {
         let scaled = font.as_scaled(PxScale::from(Self::FONT * scale));
@@ -668,7 +668,7 @@ impl Menu {
         for (i, row, top, height) in self.placed() {
             let (y0, y1) = (top as usize, (top + height) as usize);
             if self.hovered == Some(i) {
-                fill(0, y0, w, y1, Self::PINK, 0xff);
+                fill(0, y0, w, y1, Self::ACCENT, 0xff);
             } else if *row == Row::Separator {
                 let middle = usize::midpoint(y0, y1);
                 fill(0, middle, w, middle + 1, Self::INK, 0x26);
