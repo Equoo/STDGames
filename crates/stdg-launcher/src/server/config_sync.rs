@@ -1,5 +1,5 @@
 //! Copying the server's configs (`games/`, `clients/`, `defaults/`,
-//! `emulators/`) into a local cache, so they work offline too.
+//! `emulators/`, `projects/`) into a local cache, so they work offline too.
 //!
 //! [`sync_configs`] asks for the server's index, downloads the files whose
 //! SHA-256 differs from the cached copy, and deletes the cached files the
@@ -21,7 +21,7 @@ use ureq::Agent;
 use super::{CaError, ServerUrl};
 
 /// The dirs the server serves configs from, as in a launcher checkout.
-pub const CONFIG_ROOTS: [&str; 4] = ["games", "clients", "defaults", "emulators"];
+pub const CONFIG_ROOTS: [&str; 5] = ["games", "clients", "defaults", "emulators", "projects"];
 
 const MAX_INDEX_BYTES: u64 = 16 << 20;
 const MAX_FILE_BYTES: u64 = 64 << 20;
@@ -76,7 +76,7 @@ impl TryFrom<&str> for IndexPath {
             return refuse("`.` or `..` segment");
         }
         if segments.len() < 2 || !CONFIG_ROOTS.contains(&segments[0]) {
-            return refuse("not under games/, clients/, defaults/ or emulators/");
+            return refuse("not under games/, clients/, defaults/, emulators/ or projects/");
         }
         Ok(Self(path.to_owned()))
     }

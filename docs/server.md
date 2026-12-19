@@ -31,7 +31,8 @@ stdgames server sync     # copies its configs now, prints what changed
 
 The server holds the configs a launcher checkout has: `games/` (with their
 art and settings files), `clients/`, `defaults/global.toml`,
-`defaults/runners/` and `emulators/`. Every `stdgames` command (but
+`defaults/runners/`, `emulators/` and `projects/` (see
+[42 projects](#42-projects)). Every `stdgames` command (but
 `stdgames server`) and the launcher UI first copy them into
 `<data home>/stdgames/server-cache/config/`, same layout:
 
@@ -58,6 +59,28 @@ is (`[download] server`) and where its games are shared over sshfs
 (`[storage.remote]`), so the server address is the only setting a launcher
 needs. The `defaults/global.toml` of this repo is an example for
 development.
+
+## 42 projects
+
+The launcher's 42 PROJECTS page lists games made by 42 students: one TOML
+file per project in the server's `projects/` dir (or a local `projects/`,
+which wins, as configs do). Every field is optional:
+
+```toml
+# projects/cub3d-doom.toml
+name = "Cub3D Doom"                    # default: the file name
+description = "A raycaster in the spirit of the 90s shooters."
+authors = ["jdoe", "asmith"]           # 42 logins
+campus = "Paris"
+year = 2025
+tags = ["Raycasting", "C"]
+repo = "https://github.com/jdoe/cub3d" # http(s) only: the Source button
+cover = "art/cub3d.png"                # 16:9; a URL, or relative to projects/
+game = "cub3d-doom"                    # a game config's id: the Play button
+```
+
+A project shows Play only when `game` names a game of the library; without
+one it is an info card.
 
 ## HTTPS
 

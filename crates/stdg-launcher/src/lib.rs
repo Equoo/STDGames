@@ -1,7 +1,8 @@
 //! Game library and runtime API shared by the `stdgames` CLI and launcher UIs.
 //!
 //! [`library`] finds and reads game configs; [`metadata`] turns their optional
-//! `[metadata]` section into what a UI shows (name, description, images).
+//! `[metadata]` section into what a UI shows (name, description, images);
+//! [`projects`] lists 42 student game projects.
 //!
 //! The runtime's actions, as functions returning data:
 //!
@@ -49,6 +50,7 @@ pub mod library;
 pub mod metadata;
 pub mod paths;
 pub mod plan;
+pub mod projects;
 pub mod registry;
 pub mod saves;
 pub mod server;
