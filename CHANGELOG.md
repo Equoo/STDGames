@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- UI: a 42 PROJECTS page listing 42 student game projects, from the server's
+  `projects/` dir (synced and cached with the configs) or a local one. A
+  project linked to a game config can be played from its card. A panel
+  invites students to ask for theirs to be added on Discord.
+- UI: a LAUNCHERS page with the clients and emulators (state, start, stop),
+  which were a panel of Settings.
+
 ### Removed
 
+- UI: the Library panel of Settings (folders, storages, Open folder, Rescan).
 - Download tokens: `stdgames download token`, the UI's Token button and
   dialog, and `downloads::set_token`. The game server allows IP addresses
   instead; a refused one is named in the error. `[download] token_file` is

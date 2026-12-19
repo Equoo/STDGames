@@ -134,11 +134,37 @@ export global Player {
     callback seek(float);
 }
 
+// A 42 student game project (`stdg_launcher::projects`).
+export struct ProjectItem {
+    id: string,
+    name: string,
+    initials: string,
+    // 42 logins, " · " separated.
+    authors: string,
+    // "Paris · 2025"; either may be missing.
+    byline: string,
+    description: string,
+    // Uppercased, " · " separated.
+    tags: string,
+    tint: color,
+    art: image,
+    has-art: bool,
+    // "" when none.
+    repo: string,
+    // The game config that plays it; Play when it is in the library.
+    game-id: string,
+    playable: bool,
+}
+
 export struct Chip {
     label: string,
     selected: bool,
     // The "+N more" / "Show less" toggle.
     more: bool,
+}
+
+export global Links {
+    out property <string> discord: "https://discord.gg/YR7fwGy5D7";
 }
 
 // Everything the Rust side feeds and listens to.
@@ -160,6 +186,8 @@ export global Store {
     in-out property <bool> viewer-open;
     // Tag chips; the library page wraps them.
     in property <[Chip]> chips;
+    // The Projects page.
+    in property <[ProjectItem]> projects;
     in property <bool> sort-descending;
     in property <string> library-dir;
     in-out property <string> mode: "default";
@@ -205,6 +233,9 @@ export struct Profile {
 // A client (`clients::status`).
 export struct ClientRow {
     id: string,
+    // Its display name and its first letter.
+    name: string,
+    initial: string,
     state: string,
     running: bool,
     // Started outside stdgames: stopping it is not ours to do.

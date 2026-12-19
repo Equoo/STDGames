@@ -1,0 +1,161 @@
+// The clients games need (Steam, Epic, emulators): their state, start and
+// stop. They were a panel of the Settings page.
+
+import { Theme, Rt, ClientRow } from "../theme.slint";
+import { SlashButton, Panel, Selectable } from "../widgets.slint";
+
+component LauncherCard inherits Rectangle {
+    in property <ClientRow> client;
+    height: 96px;
+    border-radius: 10px;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: root.client.running ? rgba(74, 222, 128, 0.45) : Theme.ink.with-alpha(0.1);
+    animate border-color { duration: Theme.switching ? 0ms : 200ms; }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 52px;
+                height: 52px;
+                border-radius: 10px;
+                background: root.client.running ? rgba(74, 222, 128, 0.16) : Theme.ink.with-alpha(0.08);
+                Text {
+                    text: root.client.initial;
+                    font-family: Theme.title-font;
+                    font-size: 30px;
+                    color: root.client.running ? Theme.ok-text : Theme.text-mid;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.client.name;
+                font-size: 17px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: root.client.running ? #4ADE80 : Theme.text-disabled;
+                }
+
+                Text {
+                    text: root.client.state;
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            SlashButton {
+                text: root.client.running ? "Stop" : "Start";
+                icon: root.client.running ? @image-url("../assets/icons/stop.svg") : @image-url("../assets/icons/play.svg");
+                icon-size: 13px;
+                height: 40px;
+                pad-left: 18px;
+                pad-right: 18px;
+                // Started outside stdgames: not ours to stop.
+                enabled: Rt.binary-found && !root.client.outside;
+                clicked => {
+                    if root.client.running {
+                        Rt.client-stop(root.client.id);
+                    } else {
+                        Rt.client-start(root.client.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LaunchersPage inherits Rectangle {
+    in property <length> avail;
+    property <length> gap: 20px;
+    property <int> cols: max(1, floor((root.avail + root.gap) / (380px + root.gap)));
+    property <length> card-w: (root.avail - (root.cols - 1) * root.gap) / root.cols;
+
+    height: layout.preferred-height;
+    init => {
+        Rt.refresh-settings();
+    }
+
+    layout := VerticalLayout {
+        HorizontalLayout {
+            spacing: 16px;
+            Text {
+                text: "LAUNCHERS";
+                font-family: Theme.title-font;
+                font-size: 56px;
+                letter-spacing: 1.68px;
+                color: Theme.text;
+            }
+
+            VerticalLayout {
+                alignment: end;
+                padding-bottom: 12px;
+                horizontal-stretch: 1;
+                Text {
+                    text: Rt.clients.length == 1 ? "1 launcher" : "\{Rt.clients.length} launchers";
+                    font-size: 14px;
+                    color: Theme.text-muted;
+                }
+            }
+        }
+
+        Text {
+            text: "The clients and emulators your games run with.";
+            font-size: 14px;
+            color: Theme.text-soft;
+        }
+
+        Rectangle {
+            height: 32px;
+        }
+
+        Rectangle {
+            property <int> rows: ceil(Rt.clients.length / root.cols);
+            height: max(0, self.rows * (96px + root.gap) - root.gap);
+            for client[i] in Rt.clients: LauncherCard {
+                x: mod(i, root.cols) * (root.card-w + root.gap);
+                y: floor(i / root.cols) * (96px + root.gap);
+                width: root.card-w;
+                client: client;
+            }
+        }
+
+        if Rt.clients-message != "" || Rt.clients.length == 0: VerticalLayout {
+            padding-top: 20px;
+            Panel {
+                VerticalLayout {
+                    padding: 20px;
+                    Selectable {
+                        text: Rt.clients-message != "" ? Rt.clients-message : "Reading the clients…";
+                        font-size: 13px;
+                        color: Theme.text-mid;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

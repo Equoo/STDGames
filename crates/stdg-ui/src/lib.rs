@@ -78,7 +78,7 @@ mod ui {
 }
 use ui::{
     AboutBlock, AppWindow, Area, Chip, ClientRow, DownloadRow, GameDetail, GameItem, LogLine,
-    MediaItem, Nav, Player, Profile, Rt, SplashWindow, StorageRow, Store, Theme,
+    MediaItem, Nav, Player, Profile, ProjectItem, Rt, SplashWindow, StorageRow, Store, Theme,
 };
 
 /// Opens the launcher window and runs until it closes; `args` (after

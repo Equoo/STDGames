@@ -16,10 +16,11 @@ use stdg_core::target::TargetKind;
 use stdg_launcher::{
     library,
     metadata::ImageSource,
+    projects::{self, Project},
     server::{self, MetadataError, MetadataServer},
 };
 
-use crate::{AppWindow, Chip, GameDetail, GameItem, Nav, Store, Theme, actions};
+use crate::{AppWindow, Chip, GameDetail, GameItem, Nav, ProjectItem, Store, Theme, actions};
 use crate::{clipboard, gallery, images, prefs};
 /// Tags shown before "+N more".
 const TOP_TAGS: usize = 11;
@@ -37,6 +38,27 @@ struct Entry {
     detail: GameDetail,
 }
 
+/// A 42 student project of the Projects page.
+struct ProjectEntry {
+    project: Project,
+    item: ProjectItem,
+}
+
+/// Whose art a download is for.
+enum ArtOf {
+    Game(String),
+    Project(String),
+}
+
+impl std::fmt::Display for ArtOf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Game(id) => write!(f, "{id}"),
+            Self::Project(id) => write!(f, "project {id}"),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     /// `stdg_launcher::library::default_game_dirs()`: where the runtime looks too.
@@ -44,6 +66,9 @@ pub struct State {
     /// Where metadata missing from configs comes from; `None`: local only.
     server: Option<MetadataServer>,
     entries: Vec<Entry>,
+    /// `projects/` under each config root.
+    project_dirs: Vec<PathBuf>,
+    projects: Vec<ProjectEntry>,
     favorites: BTreeSet<String>,
     descending: bool,
     tag: Option<String>,
@@ -62,6 +87,7 @@ impl State {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |d| d.as_nanos() as u64 | 1),
             dirs: library::default_game_dirs(),
+            project_dirs: projects::default_dirs(),
             server: MetadataServer::current(),
             ..Self::default()
         };
@@ -93,42 +119,67 @@ impl State {
         self.current = find(current);
         self.featured = find(featured).unwrap_or(0);
         self.picks.retain(|&i| i < self.entries.len());
+
+        let scan = projects::scan(&self.project_dirs);
+        for error in &scan.errors {
+            eprintln!("skipped project: {error}");
+        }
+        self.projects = scan
+            .projects
+            .into_iter()
+            .enumerate()
+            .map(|(i, project)| project_entry(i, project))
+            .collect();
     }
 
-    /// Missing remote art: `(game id, url, cache file)`.
-    fn missing_art(&self) -> Vec<(String, String, PathBuf)> {
+    /// Missing remote art: `(whose, url, cache file)`.
+    fn missing_art(&self) -> Vec<(ArtOf, String, PathBuf)> {
         let Some(dir) = cache_dir() else {
             return Vec::new();
         };
-        self.entries
-            .iter()
-            .flat_map(|e| {
-                let images = &e.game.metadata.images;
-                [&images.header, &images.hero, &images.cover, &images.logo]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|source| match source {
-                        ImageSource::Url(url) => Some(url.clone()),
-                        ImageSource::File(_) => None,
-                    })
-                    .map(|url| {
-                        (
-                            e.game.id.0.clone(),
-                            url.clone(),
-                            dir.join(cache_file_name(&url)),
-                        )
-                    })
-                    .filter(|(_, _, path)| !path.is_file())
-                    .collect::<Vec<_>>()
+        let games = self.entries.iter().flat_map(|e| {
+            let images = &e.game.metadata.images;
+            [&images.header, &images.hero, &images.cover, &images.logo]
+                .into_iter()
+                .flatten()
+                .map(|source| (ArtOf::Game(e.game.id.0.clone()), source))
+        });
+        let projects = self.projects.iter().filter_map(|p| {
+            p.project
+                .cover
+                .as_ref()
+                .map(|source| (ArtOf::Project(p.project.id.clone()), source))
+        });
+        games
+            .chain(projects)
+            .filter_map(|(of, source)| match source {
+                ImageSource::Url(url) => Some((of, url.clone())),
+                ImageSource::File(_) => None,
             })
+            .map(|(of, url)| {
+                let path = dir.join(cache_file_name(&url));
+                (of, url, path)
+            })
+            .filter(|(_, _, path)| !path.is_file())
             .collect()
     }
 
-    /// Reloads one game's images (its art just arrived in the cache).
-    fn reload_art(&mut self, id: &str) {
-        if let Some(index) = self.entries.iter().position(|e| e.game.id.0 == id) {
-            let game = self.entries[index].game.clone();
-            self.entries[index] = entry(index, game);
+    /// Reloads one game's or project's images (its art just arrived in the
+    /// cache).
+    fn reload_art(&mut self, of: &ArtOf) {
+        match of {
+            ArtOf::Game(id) => {
+                if let Some(index) = self.entries.iter().position(|e| &e.game.id.0 == id) {
+                    let game = self.entries[index].game.clone();
+                    self.entries[index] = entry(index, game);
+                }
+            }
+            ArtOf::Project(id) => {
+                if let Some(index) = self.projects.iter().position(|p| &p.project.id == id) {
+                    let project = self.projects[index].project.clone();
+                    self.projects[index] = project_entry(index, project);
+                }
+            }
         }
     }
 
@@ -275,6 +326,7 @@ impl State {
                 .collect(),
         ));
         store.set_chips(ModelRc::new(VecModel::from(self.chips())));
+        store.set_projects(ModelRc::new(VecModel::from(self.project_items())));
         store.set_library_dir(
             self.dirs
                 .iter()
@@ -296,6 +348,24 @@ impl State {
         } else {
             gallery::close(ui);
         }
+    }
+
+    /// The Projects page's cards; Play only for a game in the library.
+    fn project_items(&self) -> Vec<ProjectItem> {
+        self.projects
+            .iter()
+            .map(|p| {
+                let playable = p
+                    .project
+                    .game
+                    .as_ref()
+                    .is_some_and(|id| self.entries.iter().any(|e| e.item.id == id.as_str()));
+                ProjectItem {
+                    playable,
+                    ..p.item.clone()
+                }
+            })
+            .collect()
     }
 
     /// Tells the runtime side which game the page shows.
@@ -579,9 +649,9 @@ fn download_missing_art(state: &Rc<RefCell<State>>, ui: &AppWindow) {
     // The state lives on the UI thread: reached again from there by a thread local.
     share(state, ui);
     std::thread::spawn(move || {
-        for (id, url, path) in missing {
+        for (of, url, path) in missing {
             if let Err(error) = images::download(&url, &path) {
-                eprintln!("art for {id} ({url}): {error:#}");
+                eprintln!("art for {of} ({url}): {error:#}");
                 continue;
             }
             let _ = slint::invoke_from_event_loop(move || {
@@ -590,7 +660,7 @@ fn download_missing_art(state: &Rc<RefCell<State>>, ui: &AppWindow) {
                         && let Some(ui) = weak.upgrade()
                     {
                         let mut state = state.borrow_mut();
-                        state.reload_art(&id);
+                        state.reload_art(&of);
                         state.apply(&ui);
                     }
                 });
@@ -702,6 +772,41 @@ fn entry(index: usize, game: library::GameEntry) -> Entry {
         detail,
         game,
     }
+}
+
+fn project_entry(index: usize, project: Project) -> ProjectEntry {
+    let art = project.cover.as_ref().and_then(load_image);
+    let tint = TINTS[index % TINTS.len()];
+    let byline = project
+        .campus
+        .iter()
+        .cloned()
+        .chain(project.year.map(|y| y.to_string()))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let item = ProjectItem {
+        id: project.id.as_str().into(),
+        name: project.name.as_str().into(),
+        initials: initials(&project.name).into(),
+        authors: project.authors.join(" · ").into(),
+        byline: byline.into(),
+        description: project.description.clone().unwrap_or_default().into(),
+        tags: project
+            .tags
+            .iter()
+            .map(|t| t.to_uppercase())
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .into(),
+        tint: Color::from_argb_encoded(0xFF00_0000 | tint),
+        has_art: art.is_some(),
+        art: art.unwrap_or_default(),
+        repo: project.repo.clone().unwrap_or_default().into(),
+        game_id: project.game.clone().unwrap_or_default().into(),
+        // Set against the library in `State::project_items`.
+        playable: false,
+    };
+    ProjectEntry { project, item }
 }
 
 /// "Counter-Strike 2" → "C2", "Balatro" → "BA", "R.E.P.O." → "RE".

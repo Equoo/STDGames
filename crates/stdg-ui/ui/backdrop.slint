@@ -3,7 +3,9 @@
 // placed and colorized here. Each page has its own layout of the blobs:
 // Home puts a spot behind its hero, Library keeps the art direction's
 // layout, Settings is calmer (blobs pushed to the edges, dimmer), the game
-// page brings the top-left spot down behind its hero. A page change glides
+// page brings the top-left spot down behind its hero, the 42 projects
+// mirror Library (blue top right, purple on the left), the launchers have
+// blue at the bottom left and purple at the top. A page change glides
 // from one layout to the next: the GPU only re-composites three images,
 // nothing is repainted on the CPU.
 
@@ -42,7 +44,8 @@ export component Backdrop inherits Rectangle {
     in property <image> sprite-0;
     in property <image> sprite-1;
     in property <image> sprite-2;
-    // 0 Home, 1 Library, 2 Settings, 3 the game page.
+    // 0 Home, 1 Library, 2 Settings, 3 the game page, 4 the 42 projects,
+    // 5 the launchers.
     in property <int> layout;
     // One weight per layout, eased together: they always sum to 1, so every
     // value below is a blend of the layouts, even when a page change comes
@@ -51,18 +54,20 @@ export component Backdrop inherits Rectangle {
     property <float> w-library: root.layout == 1 ? 1 : 0;
     property <float> w-settings: root.layout == 2 ? 1 : 0;
     property <float> w-game: root.layout == 3 ? 1 : 0;
-    animate w-home, w-library, w-settings, w-game {
+    property <float> w-projects: root.layout == 4 ? 1 : 0;
+    property <float> w-launchers: root.layout == 5 ? 1 : 0;
+    animate w-home, w-library, w-settings, w-game, w-projects, w-launchers {
         duration: BackdropMetrics.duration;
         easing: ease-in-out;
     }
     // Not animated: a theme switch reveals the new theme as a whole
     // (`theme-reveal` in `app.slint`), the blobs included.
     property <float> l: Theme.light ? 1 : 0;
-    pure function pick(home: length, library: length, settings: length, game: length) -> length {
-        return home * root.w-home + library * root.w-library + settings * root.w-settings + game * root.w-game;
+    pure function pick(home: length, library: length, settings: length, game: length, projects: length, launchers: length) -> length {
+        return home * root.w-home + library * root.w-library + settings * root.w-settings + game * root.w-game + projects * root.w-projects + launchers * root.w-launchers;
     }
-    pure function pick-f(home: float, library: float, settings: float, game: float) -> float {
-        return home * root.w-home + library * root.w-library + settings * root.w-settings + game * root.w-game;
+    pure function pick-f(home: float, library: float, settings: float, game: float, projects: float, launchers: float) -> float {
+        return home * root.w-home + library * root.w-library + settings * root.w-settings + game * root.w-game + projects * root.w-projects + launchers * root.w-launchers;
     }
 
     // `#030A1C`, light `#F0ECF8`.
@@ -70,46 +75,49 @@ export component Backdrop inherits Rectangle {
     clip: true;
 
     // Blue (pink in light). Home: behind the hero; Library: the top-left
-    // corner; Settings: further into that corner; game page: behind the hero.
+    // corner; Settings: further into that corner; game page: behind the hero;
+    // 42 projects: the top-right corner.
     Blob {
         source: root.sprite-0;
         sprite-width: 820px;
         sprite-height: 620px;
-        left: root.pick(0.16 * root.width, -200px, -330px, -200px);
-        top: root.pick(-140px, -180px, -320px, 380px);
-        blob-width: root.pick(900px, 820px, 820px, 760px);
-        blob-height: root.pick(600px, 620px, 600px, 560px);
+        left: root.pick(0.16 * root.width, -200px, -330px, -200px, root.width - 620px, -180px);
+        top: root.pick(-140px, -180px, -320px, 380px, -200px, root.height - 420px);
+        blob-width: root.pick(900px, 820px, 820px, 760px, 820px, 860px);
+        blob-height: root.pick(600px, 620px, 600px, 560px, 620px, 600px);
         color: rgb(250, 175, 195).mix(#17336F, root.l);
         // Light: +0.15, as the v2 light palette reads on white.
-        opacity: (0.55 + 0.15 * root.l) * root.pick-f(1, 1, 0.8, 1);
+        opacity: (0.55 + 0.15 * root.l) * root.pick-f(1, 1, 0.8, 1, 1, 1);
     }
 
     // Purple (lavender in light). Home: top right, beside the hero;
-    // Library: the right edge; Settings: low on the right; game page: right.
+    // Library: the right edge; Settings: low on the right; game page: right;
+    // 42 projects: the left edge.
     Blob {
         source: root.sprite-1;
         sprite-width: 760px;
         sprite-height: 580px;
-        left: root.width + root.pick(-560px, 200px - 760px, -440px, 160px - 720px);
-        top: root.pick(40px, 0.38 * root.height, root.height - 420px, 520px);
-        blob-width: root.pick(700px, 760px, 760px, 720px);
-        blob-height: root.pick(560px, 580px, 580px, 520px);
+        left: root.width + root.pick(-560px, 200px - 760px, -440px, 160px - 720px, -260px - root.width, -0.62 * root.width);
+        top: root.pick(40px, 0.38 * root.height, root.height - 420px, 520px, 0.42 * root.height, -260px);
+        blob-width: root.pick(700px, 760px, 760px, 720px, 760px, 760px);
+        blob-height: root.pick(560px, 580px, 580px, 520px, 580px, 560px);
         color: rgb(185, 155, 240).mix(#5C165B, root.l);
-        opacity: (0.7 + 0.15 * root.l) * root.pick-f(1, 1, 0.8, 1.07);
+        opacity: (0.7 + 0.15 * root.l) * root.pick-f(1, 1, 0.8, 1.07, 1, 1);
     }
 
     // Violet (sky blue in light). Home: bottom left; Library and the game
-    // page: bottom; Settings: mostly under the bottom edge.
+    // page: bottom; Settings: mostly under the bottom edge; 42 projects:
+    // bottom right.
     Blob {
         source: root.sprite-2;
         sprite-width: 880px;
         sprite-height: 480px;
-        left: root.pick(-160px, 0.32 * root.width, 0.42 * root.width, 0.30 * root.width);
-        top: root.height + root.pick(-300px, 260px - 480px, -150px, 260px - 460px);
-        blob-width: root.pick(860px, 880px, 880px, 820px);
-        blob-height: root.pick(480px, 480px, 460px, 460px);
+        left: root.pick(-160px, 0.32 * root.width, 0.42 * root.width, 0.30 * root.width, root.width - 700px, root.width - 560px);
+        top: root.height + root.pick(-300px, 260px - 480px, -150px, 260px - 460px, -300px, -0.68 * root.height);
+        blob-width: root.pick(860px, 880px, 880px, 820px, 880px, 860px);
+        blob-height: root.pick(480px, 480px, 460px, 460px, 480px, 480px);
         color: rgb(155, 205, 245).mix(#28076E, root.l);
         // 0.8, light 0.9 (0.95 capped).
-        opacity: (0.8 + 0.1 * root.l) * root.pick-f(1, 1, 0.8, 1);
+        opacity: (0.8 + 0.1 * root.l) * root.pick-f(1, 1, 0.8, 1, 1, 1);
     }
 }
