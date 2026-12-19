@@ -3,113 +3,157 @@
 import { Theme, GameItem, Store } from "theme.slint";
 import { Slash, Icon } from "widgets.slint";
 
-// Height of the text under the 16:9 art.
 export global CardMetrics {
-    out property <length> info-height: 63px;
+    // Width / height of Steam's header (460×215), the cards' image.
+    out property <float> banner: 460 / 215;
 }
 
-export component GameCard inherits Rectangle {
+// A game's card: the banner over the whole card, the name and tags on
+// it. The image is never cropped: one
+// of another shape is fitted over a dimmed copy of itself.
+component GameCard inherits Rectangle {
     in property <GameItem> game;
-    in property <int> force: -1;
     callback clicked();
-    property <bool> hovered: root.force == 1 || (root.force == -1 && touch.has-hover);
+    property <bool> hovered: touch.has-hover;
+    property <bool> running: Store.running && Store.running-id == root.game.id;
 
-    body := Rectangle {
-        y: root.hovered ? -4px : 0;
-        animate y { duration: 200ms; }
+    Rectangle {
+        y: root.hovered ? -5px : 0px;
+        animate y { duration: 300ms; easing: ease; }
         height: root.height;
-        border-radius: 8px;
-        clip: true;
+        border-radius: 10px;
         background: root.hovered ? Theme.card-hover : Theme.card;
-        animate background { duration: Theme.switching ? 0ms : 200ms; }
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: root.hovered ? Theme.pink.with-alpha(0.3) : transparent;
+        animate background, drop-shadow-color { duration: Theme.switching ? 0ms : 300ms; }
 
         art := Rectangle {
-            y: 0;
-            height: self.width * 9 / 16;
+            border-radius: 10px;
             clip: true;
             background: root.game.tint;
-            if root.game.has-art: Image {
+            // Close enough to the banner's shape to fill the frame.
+            property <float> ratio: root.game.art.height > 0 ? root.game.art.width / root.game.art.height : 0;
+            property <bool> banner: abs(self.ratio / CardMetrics.banner - 1) < 0.03;
+
+            if root.game.has-art && !art.banner: Image {
                 width: 100%;
                 height: 100%;
                 source: root.game.art;
                 image-fit: cover;
-                transform-scale: root.hovered ? 1.06 : 1.0;
-                animate transform-scale { duration: 350ms; }
+                opacity: 0.25;
+            }
+            if root.game.has-art: Image {
+                width: 100%;
+                height: 100%;
+                source: root.game.art;
+                image-fit: art.banner ? ImageFit.fill : ImageFit.contain;
             }
             if !root.game.has-art: Text {
-                text: root.game.name;
+                y: 0;
+                height: 70%;
+                text: root.game.initials;
                 font-family: Theme.title-font;
-                font-size: 28px;
-                color: rgba(232, 236, 247, 0.55);
+                font-size: 56px;
+                color: rgba(232, 236, 247, 0.35);
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-        }
 
-        HorizontalLayout {
-            y: art.height;
-            height: parent.height - art.height;
-            padding-left: 14px;
-            padding-right: 12px;
-            padding-top: 12px;
-            padding-bottom: 14px;
-            spacing: 10px;
+            // The name and tags, on a shade: white in both themes.
+            Rectangle {
+                y: parent.height - self.height;
+                height: 65%;
+                background: @linear-gradient(0deg, rgba(3, 6, 18, 0.92) 0%, rgba(3, 6, 18, 0.6) 45%, rgba(3, 6, 18, 0) 100%);
+            }
             VerticalLayout {
-                spacing: 4px;
-                alignment: center;
+                x: 16px;
+                y: parent.height - self.height - 14px;
+                width: parent.width - 32px - 48px;
+                height: self.preferred-height;
+                spacing: 3px;
                 Text {
                     text: root.game.name;
-                    font-size: 15px;
+                    font-size: 18px;
                     font-weight: 600;
-                    color: root.hovered ? Theme.strong : Theme.text;
+                    color: white;
                     overflow: elide;
                 }
-                Text {
+                if root.game.tags != "": Text {
                     text: root.game.tags;
                     font-size: 11px;
                     font-weight: 600;
                     letter-spacing: 0.88px;
-                    color: Theme.text-muted;
+                    color: #C9CFE3;
                     overflow: elide;
                 }
             }
-            Rectangle {
-                width: 34px;
-                height: 34px;
-                y: (parent.height - self.height) / 2;
-                opacity: root.hovered ? 1 : 0;
-                animate opacity { duration: 150ms; }
-                Rectangle {
-                    x: root.hovered ? 0 : -6px;
-                    animate x { duration: 150ms; }
-                    Slash {
-                        slant: 8px;
-                        fill: Theme.play;
-                    }
 
-                    Icon {
-                        source: @image-url("assets/icons/play.svg");
-                        size: 13px;
-                        colorize: white;
+            if root.running: Rectangle {
+                x: 8px;
+                y: 8px;
+                width: badge.preferred-width;
+                height: 24px;
+                border-radius: 12px;
+                background: rgba(5, 7, 15, 0.8);
+                badge := HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 6px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 3.5px;
+                        background: #4ADE80;
+                    }
+                    Text {
+                        text: "Running";
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: white;
+                        vertical-alignment: center;
                     }
                 }
             }
+
+            // Opens the page, as the whole card.
+            Rectangle {
+                x: parent.width - self.width - 10px;
+                y: parent.height - self.height - (root.hovered ? 10px : 4px);
+                width: 40px;
+                height: 40px;
+                opacity: root.hovered ? 1 : 0;
+                animate y, opacity { duration: 200ms; }
+                Slash {
+                    slant: 9px;
+                    fill: Theme.play;
+                }
+
+                Icon {
+                    source: @image-url("assets/icons/play.svg");
+                    size: 15px;
+                    colorize: white;
+                }
+            }
+
+            // The pink bar growing from the left on hover.
+            Rectangle {
+                x: 0;
+                y: parent.height - 3px;
+                height: 3px;
+                width: root.hovered ? parent.width : 0px;
+                animate width { duration: 250ms; }
+                background: Theme.pink;
+            }
         }
 
-        // The pink bar growing from the left on hover.
+        // Over the image.
         Rectangle {
-            x: 0;
-            y: parent.height - 3px;
-            height: 3px;
-            width: root.hovered ? parent.width : 0;
-            animate width { duration: 250ms; }
-            background: Theme.pink;
-        }
-
-        Rectangle {
-            border-radius: 8px;
+            border-radius: 10px;
             border-width: 1px;
-            border-color: Theme.ink.with-alpha(0.06);
+            border-color: root.hovered ? Theme.pink.with-alpha(0.55) : Theme.ink.with-alpha(0.1);
+            animate border-color { duration: Theme.switching ? 0ms : 300ms; }
         }
     }
 
@@ -121,21 +165,21 @@ export component GameCard inherits Rectangle {
     }
 }
 
-// `grid-template-columns: repeat(auto-fill, minmax(200px, 1fr))`.
+// `grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))`.
 // `avail` is passed in rather than read from `width`: a height computed
 // from the element's own width would be a layout binding loop.
 export component CardGrid inherits Rectangle {
     in property <[GameItem]> items;
     in property <length> avail;
     in property <length> col-gap: 20px;
-    in property <length> row-gap: 28px;
+    in property <length> row-gap: 20px;
     in property <int> max-rows: 1000;
-    property <int> cols: max(1, floor((root.avail + root.col-gap) / (200px + root.col-gap)));
-    property <length> card-w: (root.avail - (self.cols - 1) * root.col-gap) / self.cols;
-    property <length> card-h: self.card-w * 9 / 16 + CardMetrics.info-height;
-    property <int> rows: min(root.max-rows, ceil(root.items.length / self.cols));
+    property <int> cols: max(1, floor((root.avail + root.col-gap) / (300px + root.col-gap)));
+    property <length> card-w: (root.avail - (root.cols - 1) * root.col-gap) / root.cols;
+    property <length> card-h: root.card-w / CardMetrics.banner;
+    property <int> rows: min(root.max-rows, ceil(root.items.length / root.cols));
     width: root.avail;
-    height: self.rows * self.card-h + max(0, self.rows - 1) * root.row-gap;
+    height: root.rows * root.card-h + max(0, root.rows - 1) * root.row-gap;
 
     for game[i] in root.items: GameCard {
         visible: floor(i / root.cols) < root.rows;

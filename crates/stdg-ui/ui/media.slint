@@ -1,4 +1,4 @@
-// The game page's screenshots and videos (a stage, a strip, a full-window
+// The game page's screenshots and videos (a carousel, a full-window
 // viewer) and its description blocks. Ported from the `slint` branch's
 // Carousel and DescriptionBlocks, in the v2 art direction; videos play in
 // place through `Player` (ffmpeg, `src/player.rs`).
@@ -142,11 +142,14 @@ export component MediaStage inherits Rectangle {
     in property <MediaItem> item;
     // In the full-window viewer: no rounded corners, no zoom cursor.
     in property <bool> large;
+    in property <length> radius: root.large ? 0px : 8px;
+    // Fills the box, cropped, rather than letterboxed (the carousel).
+    in property <bool> cover;
     callback zoom();
     property <bool> here: root.item.video && Player.url != "" && Player.url == root.item.url;
     property <bool> has-frame: root.here && (Player.state == "playing" || Player.state == "paused" || Player.state == "ended");
     clip: true;
-    border-radius: root.large ? 0 : 8px;
+    border-radius: root.radius;
     background: root.large ? transparent : #05070F;
 
     if !root.item.has-image && !root.has-frame: Text {
@@ -158,7 +161,7 @@ export component MediaStage inherits Rectangle {
         width: 100%;
         height: 100%;
         source: root.item.image;
-        image-fit: contain;
+        image-fit: root.cover ? ImageFit.cover : ImageFit.contain;
     }
     if root.has-frame: Image {
         width: 100%;
@@ -236,118 +239,170 @@ export component MediaStage inherits Rectangle {
     }
 }
 
-// The stage, its arrows and the strip of thumbnails.
-export component MediaViewer inherits VerticalLayout {
-    property <length> thumb-w: 132px;
-    property <length> gap: 10px;
-    property <MediaItem> current: Store.media[Store.media-index];
-    spacing: 12px;
+// The carousel: the shown media large, its neighbours cropped beside it at
+// 40% of its width, in an endless loop. The shown one sits on the side it is
+// going to, as in the Svelte front's `Carousel.svelte`. The wheel, the arrows
+// and a click on a neighbour move it.
+export component MediaCarousel inherits Rectangle {
+    // Passed in, not read from `width` (a binding loop).
+    in property <length> avail;
 
-    // The TouchArea holds the rest: it stays hovered over them, for the
-    // buttons that show on hover.
-    stage-box := Rectangle {
-        height: self.width * 9 / 16;
-        hover := TouchArea {
-            MediaStage {
-                item: root.current;
+    property <int> count: Store.media.length;
+    // Few items are repeated, so the loop has neighbours on both sides and
+    // wraps out of sight.
+    property <int> slots: root.count <= 1 ? root.count : root.count * ceil(9 / root.count);
+    property <length> gap: 15px;
+    // What stays in view past the gap on the side with no full neighbour.
+    property <length> sliver: root.count > 1 ? 48px : 0px;
+    property <float> neighbour: 0.4;
+    property <length> active-w: root.height * 16 / 9;
+    property <length> inactive-w: root.active-w * root.neighbour;
+    property <length> margin: (root.avail - root.active-w - root.inactive-w - root.gap) / 2;
+
+    // Where the carousel goes, counted without wrapping: `target` mod
+    // `count` is the media shown.
+    property <int> target;
+    property <int> shown-slot: mod(root.target, max(1, root.slots));
+    // 1: the shown media on the right (going forward), 0: on the left.
+    property <float> side-target: 1;
+    // Off while another game's media replace these: nothing spins past.
+    property <bool> moving;
+    property <duration> last-wheel: -1s;
+
+    property <float> pos: root.target;
+    property <float> side: root.side-target;
+    animate pos, side { duration: root.moving ? 800ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <length> pivot: root.count > 1 ? root.margin + root.side * (root.inactive-w + root.gap) : (root.avail - root.active-w) / 2;
+
+    function reset() {
+        root.moving = false;
+        root.side-target = 1;
+        root.target = Store.media-index;
+    }
+    function go(step: int) {
+        if root.count > 1 && step != 0 {
+            root.moving = true;
+            root.side-target = step > 0 ? 1 : 0;
+            root.target += step;
+            Media.select(mod(root.target, root.count));
+        }
+    }
+
+    init => {
+        root.reset();
+    }
+    property <string> game: Store.detail.item.id;
+    changed game => {
+        root.reset();
+    }
+    changed count => {
+        root.reset();
+    }
+    // Moved from elsewhere (the full-window viewer): the short way round.
+    property <int> index: Store.media-index;
+    changed index => {
+        if root.count > 1 {
+            root.go(mod(root.index - root.target + floor(root.count / 2), root.count) - floor(root.count / 2));
+        }
+    }
+
+    width: root.avail;
+    height: min(500px, (root.avail - 2 * root.sliver - (root.count > 1 ? root.gap : 0px)) * 9 / 16 / (root.count > 1 ? 1 + root.neighbour : 1));
+    border-radius: 20px;
+    clip: true;
+
+    // Holds the rest: it stays hovered over them, and gets their wheel.
+    hover := TouchArea {
+        scroll-event(event) => {
+            // One media: the page scrolls.
+            if root.count < 2 || event.delta-y == 0px {
+                return reject;
+            }
+            // A touchpad sends many small events: one step at a time.
+            if animation-tick() - root.last-wheel >= 120ms {
+                root.last-wheel = animation-tick();
+                root.go(event.delta-y < 0px ? 1 : -1);
+            }
+            accept
+        }
+
+        for slot in root.slots: card := Rectangle {
+            property <MediaItem> item: Store.media[mod(slot, max(1, root.count))];
+            property <bool> active: slot == root.shown-slot;
+            // Places from the shown one, -slots/2 to slots/2; a fraction
+            // while moving.
+            property <float> d: root.count > 1 ? mod(slot - root.pos + root.slots / 2, root.slots) - root.slots / 2 : 0;
+            x: root.pivot + (self.d <= 0 ? self.d * (root.inactive-w + root.gap) : min(self.d, 1) * (root.active-w + root.gap) + max(0, self.d - 1) * (root.inactive-w + root.gap));
+            width: root.inactive-w + (root.active-w - root.inactive-w) * max(0, 1 - abs(self.d));
+            height: root.height;
+            visible: self.x < root.avail && self.x + self.width > 0;
+            border-radius: 15px;
+            clip: true;
+            background: #05070F;
+
+            if card.active: MediaStage {
+                item: card.item;
+                radius: 15px;
+                cover: true;
                 zoom => {
                     Store.viewer-open = true;
                 }
             }
-
-            if Store.media.length > 1: MediaButton {
-                x: 12px;
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("assets/icons/chevron-left.svg");
-                opacity: hover.has-hover ? 1 : 0;
-                animate opacity { duration: 150ms; }
-                clicked => {
-                    Media.select(Store.media-index - 1);
+            if !card.active: Rectangle {
+                if card.item.has-image: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: card.item.image;
+                    image-fit: cover;
                 }
-            }
-            if Store.media.length > 1: MediaButton {
-                x: parent.width - self.width - 12px;
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("assets/icons/chevron-right.svg");
-                opacity: hover.has-hover ? 1 : 0;
-                animate opacity { duration: 150ms; }
-                clicked => {
-                    Media.select(Store.media-index + 1);
+                Rectangle {
+                    background: rgba(0, 0, 0, 0.3);
+                    opacity: side-touch.has-hover ? 0 : 1;
+                    animate opacity { duration: 300ms; }
                 }
-            }
-            MediaButton {
-                x: parent.width - self.width - 12px;
-                y: 12px;
-                size: 34px;
-                icon-size: 15px;
-                icon: @image-url("assets/icons/expand.svg");
-                opacity: hover.has-hover ? 1 : 0;
-                animate opacity { duration: 150ms; }
-                clicked => {
-                    Store.viewer-open = true;
+                if card.item.video: PlayDisc {
+                    size: 44px;
+                    hover: side-touch.has-hover;
                 }
-            }
-        }
-    }
-
-    if Store.media.length > 1: strip := Flickable {
-        height: root.thumb-w * 9 / 16 + 4px;
-        content-width: Store.media.length * (root.thumb-w + root.gap) - root.gap + 4px;
-        interactive: self.content-width > self.width;
-        // Keeps the shown thumbnail in view.
-        property <int> index: Store.media-index;
-        changed index => {
-            if self.index * (root.thumb-w + root.gap) + self.content-x < 0 {
-                self.content-x = -self.index * (root.thumb-w + root.gap);
-            } else if (self.index + 1) * (root.thumb-w + root.gap) + self.content-x > self.width {
-                self.content-x = min(0, self.width - (self.index + 1) * (root.thumb-w + root.gap) + root.gap - 4px);
-            }
-        }
-        animate content-x { duration: 200ms; easing: ease-out; }
-        for item[i] in Store.media: Rectangle {
-            x: 2px + i * (root.thumb-w + root.gap);
-            y: 2px;
-            width: root.thumb-w;
-            height: root.thumb-w * 9 / 16;
-            border-radius: 6px;
-            clip: true;
-            background: item.has-image ? #05070F : Theme.ink.with-alpha(0.06);
-            if item.has-image: Image {
-                width: 100%;
-                height: 100%;
-                source: item.image;
-                image-fit: cover;
-                opacity: i == Store.media-index || thumb.has-hover ? 1 : 0.72;
-                animate opacity { duration: 120ms; }
-            }
-            if item.video: Rectangle {
-                x: 6px;
-                y: parent.height - self.height - 6px;
-                width: 22px;
-                height: 22px;
-                border-radius: 11px;
-                background: rgba(0, 0, 0, 0.6);
-                Icon {
-                    source: @image-url("assets/icons/play.svg");
-                    size: 11px;
-                    colorize: white;
-                    x: 6px;
-                }
-            }
-            Rectangle {
-                border-radius: 6px;
-                border-width: i == Store.media-index ? 2px : 1px;
-                border-color: i == Store.media-index ? Theme.pink : rgba(255, 255, 255, 0.08);
-            }
-
-            thumb := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    Media.select(i);
-                    if item.video && Player.url != item.url {
-                        Player.play(item.url, false);
+                side-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.go(round(card.d));
                     }
                 }
+            }
+        }
+
+        if root.count > 1: MediaButton {
+            x: root.pivot + 12px;
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("assets/icons/chevron-left.svg");
+            opacity: hover.has-hover ? 1 : 0;
+            animate opacity { duration: 150ms; }
+            clicked => {
+                root.go(-1);
+            }
+        }
+        if root.count > 1: MediaButton {
+            x: root.pivot + root.active-w - self.width - 12px;
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("assets/icons/chevron-right.svg");
+            opacity: hover.has-hover ? 1 : 0;
+            animate opacity { duration: 150ms; }
+            clicked => {
+                root.go(1);
+            }
+        }
+        MediaButton {
+            x: root.pivot + root.active-w - self.width - 12px;
+            y: 12px;
+            size: 34px;
+            icon-size: 15px;
+            icon: @image-url("assets/icons/expand.svg");
+            opacity: hover.has-hover ? 1 : 0;
+            animate opacity { duration: 150ms; }
+            clicked => {
+                Store.viewer-open = true;
             }
         }
     }

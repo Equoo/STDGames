@@ -194,8 +194,8 @@ export component SlashButton inherits Rectangle {
     property <bool> big: root.kind == ButtonKind.play || root.kind == ButtonKind.stop;
 
     property <Look> look: root.disabled ? {
-        fill: Theme.ink.with-alpha(0.05),
-        text: root.kind == ButtonKind.stop ? Theme.text-muted : Theme.text-disabled,
+        fill: root.ov.with-alpha(0.05),
+        text: root.on-image ? rgba(232, 236, 247, 0.4) : root.kind == ButtonKind.stop ? Theme.text-muted : Theme.text-disabled,
         outline: transparent,
         edge: transparent,
         nudge: 0,
@@ -212,8 +212,8 @@ export component SlashButton inherits Rectangle {
         sunken: root.pressed,
         glow: root.hovered && !root.pressed,
     } : root.kind == ButtonKind.stop ? {
-        fill: Theme.text,
-        text: Theme.light ? #FFFFFF : #2A0E24,
+        fill: root.on-image ? #E8ECF7 : Theme.text,
+        text: Theme.light && !root.on-image ? #FFFFFF : #2A0E24,
         outline: transparent,
         edge: transparent,
         nudge: 0,
@@ -231,7 +231,7 @@ export component SlashButton inherits Rectangle {
         glow: false,
     } : root.kind == ButtonKind.favorite && (root.selected || root.pressed) ? {
         fill: root.hovered ? rgba(211, 80, 120, 0.30) : rgba(211, 80, 120, 0.20),
-        text: root.hovered ? Theme.pink-light : Theme.pink-text,
+        text: root.on-image ? (root.hovered ? #FFB3CB : #F08AAE) : root.hovered ? Theme.pink-light : Theme.pink-text,
         outline: root.hovered ? rgba(211, 80, 120, 0.8) : rgba(211, 80, 120, 0.55),
         edge: transparent,
         nudge: 0,
@@ -239,8 +239,8 @@ export component SlashButton inherits Rectangle {
         sunken: false,
         glow: false,
     } : root.kind == ButtonKind.favorite ? {
-        fill: root.hovered ? Theme.ink.with-alpha(0.13) : Theme.ink.with-alpha(0.07),
-        text: root.hovered ? Theme.pink-text : Theme.text,
+        fill: root.ov.with-alpha(root.hovered ? 0.13 : 0.07),
+        text: root.on-image ? (root.hovered ? #F08AAE : #E8ECF7) : root.hovered ? Theme.pink-text : Theme.text,
         outline: transparent,
         edge: transparent,
         nudge: 0,
@@ -368,7 +368,7 @@ export component SlashButton inherits Rectangle {
             }
             if root.prefix != "": Text {
                 text: root.prefix;
-                color: Theme.text-muted;
+                color: (root.on-image ? #8A93B5 : Theme.text-muted);
                 font-size: 14px;
                 vertical-alignment: center;
             }

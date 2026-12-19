@@ -4,7 +4,7 @@ import { Theme, Store, Rt } from "../theme.slint";
 import { RunNotice, ActivityStrip, SavesPanel } from "../runtime.slint";
 import { SlashButton, ButtonKind, Tag, Icon, Heading, Slash, Selectable } from "../widgets.slint";
 import { MenuFrame, MenuItem, ChoiceMenu } from "../menu.slint";
-import { MediaViewer, AboutBlocks } from "../media.slint";
+import { MediaCarousel, AboutBlocks } from "../media.slint";
 import { Player } from "../theme.slint";
 
 component CloudItem inherits Rectangle {
@@ -145,6 +145,7 @@ component PrimarySplit inherits Rectangle {
     in property <string> action;
     in property <bool> enabled;
     in property <bool> menu-open;
+    in property <bool> on-image;
     in property <float> progress: -1;
     in property <string> progress-label: "INSTALLING";
     callback primary();
@@ -153,6 +154,7 @@ component PrimarySplit inherits Rectangle {
     height: 56px;
     main := SlashButton {
         x: 0;
+        on-image: root.on-image;
         kind: root.action == "stop" ? ButtonKind.stop : ButtonKind.play;
         text: root.action == "install" ? "INSTALL"
             : root.action == "installing" ? root.progress-label + (root.progress >= 0 ? " \{round(root.progress * 100)} %" : "…")
@@ -172,6 +174,7 @@ component PrimarySplit inherits Rectangle {
 
     more := SlashButton {
         x: main.width + 3px;
+        on-image: root.on-image;
         kind: main.kind;
         has-icon: false;
         chevron: true;
@@ -184,7 +187,7 @@ component PrimarySplit inherits Rectangle {
     }
 }
 
-// About, the screenshots and videos, the full description.
+// About, the full description.
 component AboutColumn inherits VerticalLayout {
     in property <length> column-width;
     spacing: 32px;
@@ -202,17 +205,6 @@ component AboutColumn inherits VerticalLayout {
             color: Theme.text-soft;
             wrap: word-wrap;
             max-width: 640px;
-        }
-    }
-
-    if Store.media.length > 0: VerticalLayout {
-        spacing: 12px;
-        Heading {
-            text: Store.media[0].video ? "Videos & screenshots" : "Screenshots";
-        }
-
-        MediaViewer {
-            width: root.column-width;
         }
     }
 
@@ -268,12 +260,17 @@ export component GamePage inherits Rectangle {
     }
 
     layout := VerticalLayout {
-        // Hero.
-        HorizontalLayout {
-            padding-left: 24px;
-            padding-right: 24px;
+        // Hero: the tags in its top left corner, the name, and the actions
+        // along its bottom; it grows with their rows, the name stays.
+        hero := Rectangle {
+            // Where the name ends.
+            property <length> name-end: 348px;
+            // Over the content scrolling under the stuck actions.
+            z: 1;
+            height: self.name-end + actions-slot.height - 8px;
             Rectangle {
-                height: 420px;
+                x: 24px;
+                width: parent.width - 48px;
                 border-radius: 10px;
                 clip: true;
                 background: Store.detail.item.tint;
@@ -284,14 +281,14 @@ export component GamePage inherits Rectangle {
                     image-fit: cover;
                 }
                 Rectangle {
-                    background: @linear-gradient(0deg, rgba(3, 10, 28, 0.95) 0%, rgba(3, 10, 28, 0.45) 40%, rgba(3, 10, 28, 0) 70%);
+                    background: @linear-gradient(0deg, rgba(3, 10, 28, 0.95) 0%, rgba(3, 10, 28, 0.6) 40%, rgba(3, 10, 28, 0) 75%);
                 }
 
                 VerticalLayout {
                     x: 40px;
+                    y: 0;
                     width: parent.width - 80px;
-                    padding-bottom: 32px;
-                    spacing: 14px;
+                    height: hero.name-end;
                     alignment: end;
                     // The game's logo when it has one, else its name.
                     if Store.detail.item.has-logo: Image {
@@ -308,22 +305,26 @@ export component GamePage inherits Rectangle {
                         letter-spacing: 1.92px;
                         color: white;
                     }
-                    HorizontalLayout {
+                }
+
+                HorizontalLayout {
+                    x: 40px;
+                    y: 28px;
+                    height: 26px;
                         spacing: 8px;
                         alignment: start;
-                        // Over the hero image: the dark theme's colors in both themes.
+                        // On any image: dark behind light text, in both themes.
                         for tag in Store.detail.raw-tags: Tag {
                             text: tag;
-                            fill: rgba(255, 255, 255, 0.10);
+                            fill: rgba(5, 9, 24, 0.62);
                             text-color: #E8ECF7;
                         }
                         Tag {
                             text: Store.detail.platform.to-uppercase();
-                            fill: rgba(91, 169, 219, 0.16);
+                            fill: rgba(20, 52, 82, 0.78);
                             text-color: #BFE0F5;
                         }
                     }
-                }
 
                 Rectangle {
                     border-radius: 10px;
@@ -331,155 +332,160 @@ export component GamePage inherits Rectangle {
                     border-color: rgba(255, 255, 255, 0.06);
                 }
             }
-        }
 
-        // Actions: a flow layout (Slint has none): each item goes after the
-        // previous one, or starts a new row when it does not fit. The notice
-        // sits right-aligned on the last row when there is room, else on its
-        // own row under the buttons, its text wrapping if it must.
-        // Scrolled past, they stick under the header: the slot keeps their
-        // place in the page and the row slides down inside it.
-        actions-slot := Rectangle {
-            // Over the content scrolling under it.
-            z: 1;
-            height: actions-row.preferred-height;
-            property <length> shift: max(0px, root.scrolled - self.y);
-            property <bool> stuck: self.shift > 0;
+            // Actions: a flow layout (Slint has none): each item goes after the
+            // previous one, or starts a new row when it does not fit. The notice
+            // sits right-aligned on the last row when there is room, else on its
+            // own row under the buttons, its text wrapping if it must.
+            // Scrolled past, they stick under the header: the slot keeps their
+            // place in the page and the row slides down inside it.
+            actions-slot := Rectangle {
+                y: hero.name-end - 8px;
+                height: actions-row.preferred-height;
+                property <length> shift: max(0px, root.scrolled - hero.y - self.y);
+                property <bool> stuck: self.shift > 0;
+                // Mostly over the hero still: light text in both themes.
+                property <bool> on-hero: self.shift < self.height / 2;
 
-            // The header's frosted bar, extended under the stuck row.
-            Rectangle {
-                y: actions-slot.shift;
-                height: actions-slot.height;
-                background: root.bar-fill;
-                backdrop-blur: root.blur ? 24px : 0px;
-                opacity: actions-slot.stuck ? 1 : 0;
-                animate opacity { duration: 150ms; }
+                // The header's frosted bar, extended under the stuck row.
                 Rectangle {
-                    y: parent.height - 1px;
-                    height: 1px;
-                    background: Theme.ink.with-alpha(0.06);
-                }
-            }
-
-            actions-row := HorizontalLayout {
-                y: actions-slot.shift;
-                height: actions-slot.height;
-                padding-left: 56px;
-                padding-right: 56px;
-                padding-top: 24px;
-                padding-bottom: 24px;
-                actions := Rectangle {
-                    property <length> W: root.avail - 112px;
-                    property <length> gap: 12px;
-                    property <length> row-h: 56px;
-                    pure function y-of(row: int) -> length {
-                        return row * (self.row-h + self.gap);
+                    y: actions-slot.shift;
+                    height: actions-slot.height;
+                    background: root.bar-fill;
+                    backdrop-blur: root.blur ? 24px : 0px;
+                    opacity: actions-slot.stuck ? 1 : 0;
+                    animate opacity { duration: 150ms; }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.ink.with-alpha(0.06);
                     }
-                    // x of each button, 0 when it starts a row; its row.
-                    property <length> x2: play.width + self.gap + fav.width <= self.W ? play.width + self.gap : 0;
-                    property <int> row2: self.x2 == 0 ? 1 : 0;
-                    property <length> x3: self.x2 + fav.width + self.gap + mode.width <= self.W ? self.x2 + fav.width + self.gap : 0;
-                    property <int> row3: self.row2 + (self.x3 == 0 ? 1 : 0);
-                    property <length> x4: self.x3 + mode.width + self.gap + cloud.width <= self.W ? self.x3 + mode.width + self.gap : 0;
-                    property <int> row4: self.row3 + (self.x4 == 0 ? 1 : 0);
-                    property <length> end4: self.x4 + cloud.width;
-                    // The notice beside the buttons needs its full width plus 24px.
-                    property <bool> notice-inline: self.end4 + 24px + notice.natural <= self.W;
-                    property <length> notice-w: min(notice.natural, self.W);
-                    height: self.notice-inline ? self.y-of(self.row4) + self.row-h : self.y-of(self.row4 + 1) + notice.height;
+                }
 
-                    play := PrimarySplit {
-                        x: 0;
-                        y: 0;
-                        action: root.primary-action;
-                        progress: Rt.task-progress;
-                        progress-label: Rt.task-kind == "update" ? "UPDATING" : "INSTALLING";
-                        menu-open: root.more-shown;
-                        enabled: root.primary-action == "stop" || root.primary-action == "installing" || (!root.busy-elsewhere && Rt.task-state != "running" && (root.primary-action == "install" || (Rt.binary-found && Store.mode != "")));
-                        primary => {
-                            if root.primary-action == "stop" {
-                                Rt.stop();
-                            } else if root.primary-action == "installing" {
-                                Rt.cancel-task();
-                            } else if root.primary-action == "install" {
-                                Rt.install();
-                            } else {
-                                Rt.play();
+                actions-row := HorizontalLayout {
+                    y: actions-slot.shift;
+                    height: actions-slot.height;
+                    padding-left: 64px;
+                    padding-right: 64px;
+                    padding-top: 24px;
+                    padding-bottom: 24px;
+                    actions := Rectangle {
+                        property <length> W: root.avail - 128px;
+                        property <length> gap: 12px;
+                        property <length> row-h: 56px;
+                        pure function y-of(row: int) -> length {
+                            return row * (self.row-h + self.gap);
+                        }
+                        // x of each button, 0 when it starts a row; its row.
+                        property <length> x2: play.width + self.gap + fav.width <= self.W ? play.width + self.gap : 0;
+                        property <int> row2: self.x2 == 0 ? 1 : 0;
+                        property <length> x3: self.x2 + fav.width + self.gap + mode.width <= self.W ? self.x2 + fav.width + self.gap : 0;
+                        property <int> row3: self.row2 + (self.x3 == 0 ? 1 : 0);
+                        property <length> x4: self.x3 + mode.width + self.gap + cloud.width <= self.W ? self.x3 + mode.width + self.gap : 0;
+                        property <int> row4: self.row3 + (self.x4 == 0 ? 1 : 0);
+                        property <length> end4: self.x4 + cloud.width;
+                        // The notice beside the buttons needs its full width plus 24px.
+                        property <bool> notice-inline: self.end4 + 24px + notice.natural <= self.W;
+                        property <length> notice-w: min(notice.natural, self.W);
+                        height: self.notice-inline ? self.y-of(self.row4) + self.row-h : self.y-of(self.row4 + 1) + notice.height;
+
+                        play := PrimarySplit {
+                            x: 0;
+                            y: 0;
+                            action: root.primary-action;
+                            on-image: actions-slot.on-hero;
+                            progress: Rt.task-progress;
+                            progress-label: Rt.task-kind == "update" ? "UPDATING" : "INSTALLING";
+                            menu-open: root.more-shown;
+                            enabled: root.primary-action == "stop" || root.primary-action == "installing" || (!root.busy-elsewhere && Rt.task-state != "running" && (root.primary-action == "install" || (Rt.binary-found && Store.mode != "")));
+                            primary => {
+                                if root.primary-action == "stop" {
+                                    Rt.stop();
+                                } else if root.primary-action == "installing" {
+                                    Rt.cancel-task();
+                                } else if root.primary-action == "install" {
+                                    Rt.install();
+                                } else {
+                                    Rt.play();
+                                }
+                            }
+                            menu => {
+                                root.more-shown = !root.more-shown;
+                                root.modes-shown = false;
+                                root.cloud-shown = false;
                             }
                         }
-                        menu => {
-                            root.more-shown = !root.more-shown;
-                            root.modes-shown = false;
-                            root.cloud-shown = false;
-                        }
-                    }
 
-                    fav := SlashButton {
-                        x: actions.x2;
-                        y: actions.y-of(actions.row2);
-                        kind: ButtonKind.favorite;
-                        text: Store.favorite ? "In favorites" : "Add to favorites";
-                        icon: Store.favorite ? @image-url("../assets/icons/heart-filled.svg") : @image-url("../assets/icons/heart.svg");
-                        icon-size: 18px;
-                        selected: Store.favorite;
-                        height: 56px;
-                        slant: 12px;
-                        pad-left: 22px;
-                        pad-right: 22px;
-                        force: root.force-fav;
-                        clicked => {
-                            Store.toggle-favorite();
+                        fav := SlashButton {
+                            x: actions.x2;
+                            y: actions.y-of(actions.row2);
+                            kind: ButtonKind.favorite;
+                        on-image: actions-slot.on-hero;
+                            text: Store.favorite ? "In favorites" : "Add to favorites";
+                            icon: Store.favorite ? @image-url("../assets/icons/heart-filled.svg") : @image-url("../assets/icons/heart.svg");
+                            icon-size: 18px;
+                            selected: Store.favorite;
+                            height: 56px;
+                            slant: 12px;
+                            pad-left: 22px;
+                            pad-right: 22px;
+                            force: root.force-fav;
+                            clicked => {
+                                Store.toggle-favorite();
+                            }
                         }
-                    }
 
-                    mode := SlashButton {
-                        x: actions.x3;
-                        y: actions.y-of(actions.row3);
-                        prefix: "Mode";
-                        text: Store.mode;
-                        has-icon: false;
-                        chevron: true;
-                        chevron-open: root.modes-shown;
-                        height: 56px;
-                        slant: 12px;
-                        pad-left: 20px;
-                        pad-right: 16px;
-                        clicked => {
-                            root.modes-shown = !root.modes-shown;
-                            root.cloud-shown = false;
-                            root.more-shown = false;
+                        mode := SlashButton {
+                            x: actions.x3;
+                            y: actions.y-of(actions.row3);
+                            prefix: "Mode";
+                        on-image: actions-slot.on-hero;
+                            text: Store.mode;
+                            has-icon: false;
+                            chevron: true;
+                            chevron-open: root.modes-shown;
+                            height: 56px;
+                            slant: 12px;
+                            pad-left: 20px;
+                            pad-right: 16px;
+                            clicked => {
+                                root.modes-shown = !root.modes-shown;
+                                root.cloud-shown = false;
+                                root.more-shown = false;
+                            }
                         }
-                    }
 
-                    cloud := SlashButton {
-                        x: actions.x4;
-                        y: actions.y-of(actions.row4);
-                        kind: ButtonKind.steam;
-                        text: "Steam Cloud";
-                        icon: @image-url("../assets/icons/cloud.svg");
-                        chevron: true;
-                        chevron-open: root.cloud-shown;
-                        selected: root.cloud-shown;
-                        height: 56px;
-                        slant: 12px;
-                        pad-left: 20px;
-                        pad-right: 16px;
-                        clicked => {
-                            root.cloud-shown = !root.cloud-shown;
-                            root.modes-shown = false;
-                            root.more-shown = false;
+                        cloud := SlashButton {
+                            x: actions.x4;
+                            y: actions.y-of(actions.row4);
+                            kind: ButtonKind.steam;
+                            text: "Steam Cloud";
+                            icon: @image-url("../assets/icons/cloud.svg");
+                            chevron: true;
+                            chevron-open: root.cloud-shown;
+                            selected: root.cloud-shown;
+                            height: 56px;
+                            slant: 12px;
+                            pad-left: 20px;
+                            pad-right: 16px;
+                            clicked => {
+                                root.cloud-shown = !root.cloud-shown;
+                                root.modes-shown = false;
+                                root.more-shown = false;
+                            }
                         }
-                    }
 
-                    // The launch's real state (was the design's "not connected").
-                    notice := RunNotice {
-                        here: root.state-here;
-                        // On its own row it would show beside an open menu.
-                        opacity: root.any-menu && !actions.notice-inline ? 0 : 1;
-                        animate opacity { duration: 120ms; }
-                        x: actions.notice-inline ? actions.W - actions.notice-w : 0;
-                        y: actions.notice-inline ? actions.y-of(actions.row4) + (actions.row-h - self.height) / 2 : actions.y-of(actions.row4 + 1);
-                        width: actions.notice-w;
+                        // The launch's real state (was the design's "not connected").
+                        notice := RunNotice {
+                            here: root.state-here;
+                        on-image: actions-slot.on-hero;
+                            // On its own row it would show beside an open menu.
+                            opacity: root.any-menu && !actions.notice-inline ? 0 : 1;
+                            animate opacity { duration: 120ms; }
+                            x: actions.notice-inline ? actions.W - actions.notice-w : 0;
+                            y: actions.notice-inline ? actions.y-of(actions.row4) + (actions.row-h - self.height) / 2 : actions.y-of(actions.row4 + 1);
+                            width: actions.notice-w;
+                        }
                     }
                 }
             }
@@ -488,7 +494,7 @@ export component GamePage inherits Rectangle {
         if root.strip-shown: HorizontalLayout {
             padding-left: 56px;
             padding-right: 56px;
-            padding-bottom: 20px;
+            padding-top: 20px;
             ActivityStrip {
                 // Faded (not removed: the page does not jump) under an open
                 // menu, which is narrower than this full-width strip.
@@ -497,12 +503,23 @@ export component GamePage inherits Rectangle {
             }
         }
 
-        // About + screenshots | saves; stacked when the page is narrow
+        // The screenshots and videos, as wide as the page.
+        if Store.media.length > 0: VerticalLayout {
+            padding-left: 56px;
+            padding-right: 56px;
+            padding-top: 24px;
+            padding-bottom: 24px;
+            MediaCarousel {
+                avail: root.avail - 112px;
+            }
+        }
+
+        // About | saves; stacked when the page is narrow
         // (the left column would get under 420px beside the 320px panel).
         if root.avail - 112px - 32px - 320px >= 420px: HorizontalLayout {
             padding-left: 56px;
             padding-right: 56px;
-            padding-top: 8px;
+            padding-top: Store.media.length > 0 ? 8px : 24px;
             padding-bottom: 48px;
             spacing: 32px;
             AboutColumn {
@@ -520,7 +537,7 @@ export component GamePage inherits Rectangle {
         if root.avail - 112px - 32px - 320px < 420px: VerticalLayout {
             padding-left: 56px;
             padding-right: 56px;
-            padding-top: 8px;
+            padding-top: Store.media.length > 0 ? 8px : 24px;
             padding-bottom: 48px;
             spacing: 32px;
             AboutColumn {

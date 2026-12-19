@@ -136,8 +136,8 @@ when Steam has no match.
 The launcher UI shows what is cached at once, and asks the server for fresh
 metadata in the background.
 
-The game page shows the open game's trailers and screenshots (a viewer with
-a strip, and full-window), its short description, and its full description:
+The game page shows the open game's trailers and screenshots (a carousel,
+and full-window), its short description, and its full description:
 Steam's store HTML drawn as headings, paragraphs, lists, pictures and muted
 video loops. Pictures are downloaded when the game is opened, into
 `<cache>/stdgames/images/`. Videos play in the window through `ffmpeg`, with

@@ -851,7 +851,9 @@ pub fn run_runtime(dir: &Path) -> anyhow::Result<()> {
                 .iter()
                 .any(|c| c.id == "retroarch" && c.running)
     });
-    shot("settings-downloads-clients")?;
+    page(&ui, 6, false);
+    shot("launchers")?;
+    page(&ui, 2, false);
 
     // Steam login: a wrong password, then the right one and Steam Guard.
     rt.set_login_open(true);
@@ -1020,7 +1022,9 @@ pub fn run_round10(dir: &Path) -> anyhow::Result<()> {
                 .any(|c| c.id == "retroarch" && c.running)
     });
     say(&format!("client start: {}", rt.get_clients_message()));
-    shot("settings-downloads-clients")?;
+    page(&ui, 6, false);
+    shot("launchers")?;
+    page(&ui, 2, false);
     // Steam login: every step the dialog tells apart.
     rt.set_login_open(true);
     advance(300);
@@ -1099,14 +1103,18 @@ pub fn run_round10(dir: &Path) -> anyhow::Result<()> {
             .any(|c| c.id == "retroarch" && !c.running)
     });
     say(&format!("client stop: {}", rt.get_clients_message()));
-    shot("settings-client-stopped")?;
+    page(&ui, 6, false);
+    shot("launchers-client-stopped")?;
+    page(&ui, 2, false);
     // Legendary needs a terminal: `stdgames client start` (the stub).
     rt.invoke_client_start("legendary".into());
     wait_for(&ui, 3000, |ui| {
         ui.global::<Rt>().get_clients_message() == "client legendary: ready"
     });
     say(&format!("terminal client: {}", rt.get_clients_message()));
-    shot("settings-client-terminal")?;
+    page(&ui, 6, false);
+    shot("launchers-client-terminal")?;
+    page(&ui, 2, false);
 
     // The game page: Balatro, on the (fake) game server.
     let open = |name: &str| {
@@ -1662,13 +1670,13 @@ pub fn run_round13(dir: &Path) -> anyhow::Result<()> {
             if bar {
                 write_png(
                     &dir.join(format!("{name}-{percent:03}-bar.png")),
-                    &crop(&pixels, 0, 0, 560, 64),
+                    &crop(&pixels, 0, 0, 640, 64),
                 )?;
             }
             shots.push(pixels);
         }
         let sheet: Vec<_> = if bar {
-            shots.iter().map(|p| crop(p, 0, 0, 560, 64)).collect()
+            shots.iter().map(|p| crop(p, 0, 0, 640, 64)).collect()
         } else {
             shots.iter().map(|p| shrink(p, 4)).collect()
         };
@@ -1853,6 +1861,32 @@ pub fn run(dir: &Path) -> anyhow::Result<()> {
     resize(&ui, 1440, 1480);
     page(&ui, 1, false);
     save(dir, "library", &ui)?;
+    // The first card hovered, the second game running, in both themes.
+    {
+        let store = ui.global::<Store>();
+        let running = store.get_running_id();
+        if let Some(second) = store.get_library_games().row_data(1) {
+            store.set_running_id(second.id);
+            store.set_running(true);
+        }
+        pointer(&ui, 400.0, 420.0);
+        frames(&ui, 500);
+        save(dir, "library-hover", &ui)?;
+        ui.global::<Theme>().set_light(true);
+        frames(&ui, 500);
+        save(dir, "library-hover-light", &ui)?;
+        ui.global::<Theme>().set_light(false);
+        store.set_running(false);
+        store.set_running_id(running);
+        park(&ui);
+        frames(&ui, 500);
+    }
+    // The 42 projects (none unless a `projects/` dir is around).
+    page(&ui, 5, false);
+    save(dir, "projects", &ui)?;
+    page(&ui, 6, false);
+    frames(&ui, 600);
+    save(dir, "launchers", &ui)?;
     // The tag chips wrapping into the panel's width, folded then all shown.
     let more = || {
         ui.global::<Store>().invoke_chip_clicked(crate::ui::Chip {
@@ -2042,7 +2076,7 @@ fn details(ui: &AppWindow, dir: &Path) -> anyhow::Result<()> {
     save_crop(dir, "logo", ui.window(), (0, 0, 104, 64))?;
     save_crop(dir, "sidebar-expanded", ui.window(), (0, 0, 300, 700))?;
     page(ui, 2, false);
-    save_crop(dir, "nav-tabs", ui.window(), (0, 0, 520, 64))?;
+    save_crop(dir, "nav-tabs", ui.window(), (0, 0, 640, 64))?;
     save_crop(dir, "settings-title", ui.window(), (280, 64, 640, 110))?;
     page(ui, 0, true);
     save_crop(dir, "logo-rail", ui.window(), (0, 0, 72, 64))?;
@@ -2266,10 +2300,11 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         frames(&ui, 100);
         save(dir, name, &ui)
     };
-    shot("media-page", -560.0)?;
+    shot("media-page", -336.0)?;
 
-    // By pointer and keys, as a user would (stage at x 336..1032, y 245..636,
-    // thumbnails 132 px wide every 142 px from x 338, y 688; scroll -560).
+    // By pointer and keys, as a user would (carousel at x 336..1384; going
+    // forward, the shown media at x 667..1336, the previous one at 384..652;
+    // y 242..618 with a scroll of -336).
     let key = |text: slint::platform::Key| {
         let text: slint::SharedString = text.into();
         ui.window()
@@ -2278,34 +2313,58 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
             .dispatch_event(WindowEvent::KeyReleased { text });
         frames(&ui, 50);
     };
-    click(&ui, 338.0 + 142.0 + 66.0, 688.0);
+    let wheel = |delta_y: f32| {
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(1001.0, 430.0),
+            delta_x: 0.0,
+            delta_y,
+        });
+        frames(&ui, 1000);
+    };
+    nav.set_scroll_y(-336.0);
+    frames(&ui, 100);
+    let count = media.row_count() as i32;
+    click(&ui, 1001.0, 430.0);
     let clicked = wait_for(&ui, 30_000, |ui| {
         ui.global::<Player>().get_state() == "playing"
     });
     println!(
-        "click thumbnail 2: index {}, player {} ({clicked}), url is its: {}",
+        "click the trailer: index {}, player {} ({clicked})",
         store.get_media_index(),
         player.get_state(),
-        player.get_url() == media.row_data(1).map(|m| m.url).unwrap_or_default()
     );
-    click(&ui, 684.0, 440.0);
+    click(&ui, 1001.0, 430.0);
     frames(&ui, 50);
     println!("click the video: {}", player.get_state());
-    shot("media-click-paused", -560.0)?;
-    pointer(&ui, 900.0, 440.0);
-    frames(&ui, 200);
-    click(&ui, 1000.0, 440.0);
-    frames(&ui, 50);
+    shot("media-click-paused", -336.0)?;
+    // The previous media, round the loop, then back: the arrows, the wheel.
+    click(&ui, 518.0, 430.0);
+    frames(&ui, 250);
+    save(dir, "media-carousel-moving", &ui)?;
+    frames(&ui, 1000);
+    save(dir, "media-carousel-back", &ui)?;
+    let back = store.get_media_index();
+    anyhow::ensure!(back == count - 1, "click the neighbour: index {back}");
+    wheel(-60.0);
+    let (index, scroll) = (store.get_media_index(), nav.get_scroll_y());
     println!(
-        "hover + right arrow: index {}, player {:?}",
-        store.get_media_index(),
+        "neighbour, wheel down: index {index}, page at {scroll}, player {:?}",
         player.get_state()
     );
-    while store.get_media_index() < 5 {
-        click(&ui, 1000.0, 440.0);
+    anyhow::ensure!(index == 0 && (scroll + 336.0).abs() < 0.5, "the wheel");
+    wheel(60.0);
+    wheel(-60.0);
+    anyhow::ensure!(store.get_media_index() == 0, "the wheel, up and down");
+    let shown = (count - 1).min(5);
+    for _ in 0..shown {
+        click(&ui, 1304.0, 430.0);
         frames(&ui, 30);
     }
-    click(&ui, 684.0, 440.0);
+    let index = store.get_media_index();
+    anyhow::ensure!(index == shown, "right arrow: index {index}, not {shown}");
+    frames(&ui, 1000);
+    shot("media-carousel-forward", -336.0)?;
+    click(&ui, 1001.0, 430.0);
     frames(&ui, 300);
     println!(
         "click screenshot {}: viewer open {}",
@@ -2350,7 +2409,7 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         player.get_position(),
         player.get_duration()
     );
-    shot("media-trailer-playing", -560.0)?;
+    shot("media-trailer-playing", -336.0)?;
     player.invoke_toggle();
     let paused_at = player.get_position();
     real(1500);
@@ -2359,7 +2418,7 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
         player.get_state(),
         player.get_position()
     );
-    shot("media-trailer-paused", -560.0)?;
+    shot("media-trailer-paused", -336.0)?;
     player.invoke_toggle();
     real(1500);
     println!(
@@ -2391,7 +2450,7 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
     save(dir, "media-viewer-screenshot", &ui)?;
     store.set_viewer_open(false);
     frames(&ui, 200);
-    shot("media-strip-screenshot", -560.0)?;
+    shot("media-carousel-screenshot", -336.0)?;
 
     // The description, and one of its muted loops.
     shot("media-description", -1500.0)?;
