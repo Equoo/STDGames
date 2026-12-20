@@ -223,16 +223,6 @@ pub(crate) fn expand_config<'a>(
         None if matches!(config.target, stdg_core::TargetKind::Rom(_)) => None,
         None => storage("scratch").ok().map(|s| format!("{s}/saves")),
     };
-    let mut overlays = Vec::new();
-    for mut overlay in std::mem::take(&mut config.saves.overlays) {
-        overlay.path = expand_at(&overlay.path, &vars, "saves.overlays")?;
-        // Optional: e.g. no shared storage on this machine.
-        if let Ok(lower) = expand(&overlay.lower, &vars) {
-            overlay.lower = lower;
-            overlays.push(overlay);
-        }
-    }
-    config.saves.overlays = overlays;
     for path in &mut config.saves.paths {
         *path = expand_at(path, &vars, "saves.paths")?;
     }

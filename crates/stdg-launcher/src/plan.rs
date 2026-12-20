@@ -165,7 +165,6 @@ mod tests {
             "remote".to_string(),
             StorageSpec {
                 candidates: vec!["/mnt/remote".to_string()],
-                writable: true,
                 warn_above_mb: None,
                 sshfs: sshfs.then(|| SshfsSpec {
                     host: "games.lan".to_string(),

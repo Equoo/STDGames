@@ -220,7 +220,7 @@ mod tests {
         let report = StorageReport {
             storages: vec![
                 storage("data", Some("/home/u/.local/share/stdgames"), 0, None),
-                storage("shared", None, 0, None),
+                storage("remote", None, 0, None),
             ],
             others: Vec::new(),
         };
@@ -229,16 +229,16 @@ mod tests {
             ("/home/u/.local/share/stdgames/games/x".to_string(), vec![])
         );
         assert_eq!(
-            report.expand("${storage.shared}/a:${storage.nope}"),
+            report.expand("${storage.remote}/a:${storage.nope}"),
             (
-                "${storage.shared}/a:${storage.nope}".to_string(),
-                vec!["shared".to_string(), "nope".to_string()]
+                "${storage.remote}/a:${storage.nope}".to_string(),
+                vec!["remote".to_string(), "nope".to_string()]
             )
         );
         assert_eq!(
             report.expand("x/${storage.data"),
             ("x/${storage.data".to_string(), vec![])
         );
-        assert_eq!(report.path_of("shared"), None);
+        assert_eq!(report.path_of("remote"), None);
     }
 }

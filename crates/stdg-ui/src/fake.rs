@@ -173,7 +173,6 @@ impl Runtime for Fake {
             storages: vec![
                 storage("data", self.root.join("data"), 124 * MB / 10),
                 storage("scratch", "/tmp/stdgames-stub".into(), 0),
-                storage("shared", self.root.join("shared"), 41 * GB),
             ],
             others: Vec::new(),
         })

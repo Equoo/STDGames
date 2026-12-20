@@ -4,9 +4,9 @@
 # Eden comes with the Conty image (built from the AUR, so it uses the image's
 # Mesa); its home and shader caches are in scratch space.
 #
-# Keys and firmware, dumped from a Switch you own, go once on shared storage:
-#   ${storage.shared}/switch/keys/      prod.keys, title.keys
-#   ${storage.shared}/switch/firmware/  the firmware's .nca files
+# Keys and firmware, dumped from a Switch you own, are installed from Eden's
+# menu (Tools → Install Decryption Keys / Install Firmware). The keys are
+# kept ([persist]); the firmware stays in scratch space.
 target = { kind = "linux" }
 root = "${storage.scratch}/clients/eden"
 executable = "/usr/bin/eden"
@@ -21,23 +21,19 @@ XDG_CACHE_HOME = "${game.root}/home/.cache"
 
 [saves]
 game_dir = "direct"
-# Shared, read-only; skipped when missing.
-overlays = [
-	{ path = "${game.root}/home/.local/share/eden/keys", lower = "${storage.shared}/switch/keys" },
-	{ path = "${game.root}/home/.local/share/eden/nand/system/Contents/registered", lower = "${storage.shared}/switch/firmware" },
-]
 
 [client]
 running = { process = "/usr/bin/eden" }
 # It does not create its config dir itself, so its settings would not save.
 setup = { creates = "${game.root}/home/.config/eden", command = ["mkdir", "-p", "${game.root}/home/.config/eden"] }
 
-# Settings, controller profiles, user accounts and every game's saves (kept in
-# the emulator's NAND, not next to the game file).
+# Settings, controller profiles, user accounts, keys and every game's saves
+# (kept in the emulator's NAND, not next to the game file).
 [persist]
 dir = "${game.root}/home"
 paths = [
 	".config/eden",
+	".local/share/eden/keys",
 	".local/share/eden/nand/user/save",
 	".local/share/eden/nand/system/save",
 ]

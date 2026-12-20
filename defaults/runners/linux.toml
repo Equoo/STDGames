@@ -2,6 +2,9 @@
 # Tiers, lowest first: global, runner, runner mode, game, game mode.
 # Same layer id in a higher tier merges params; another id replaces the slot.
 
+[modes.default]
+layers = []
+
 # Native Steam API.
 [modes.steam]
 layers = [{ id = "steamapi-native" }]

@@ -21,7 +21,7 @@ run)
     echo "launching $game ($mode)"
     sleep 0.3
     if [ "$game" = noita ]; then
-        err "planning game \`noita\` in mode \`$mode\`: invalid configuration: root: no usable location for storage \`shared\` in [\"/sgoinfre/\${env:USER}/stdgames\"]"
+        err "planning game \`noita\` in mode \`$mode\`: invalid configuration: root: no usable location for storage \`scratch\` in [\"/goinfre/\${env:USER}/stdgames\"]"
         exit 1
     fi
     echo "session: stub-$$"

@@ -1,4 +1,4 @@
-# A real game from this deployment's library (/sgoinfre/stdgames/freeways),
+# A real game from this deployment's library,
 # used to validate the Compat/Runtime/Sandbox layers against an actual
 # installed Proton build and a real Steam client rather than a placeholder.
 # Ships its own steam_api.dll and steam_appid.txt (780210) — real Steam API,

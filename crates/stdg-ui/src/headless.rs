@@ -420,7 +420,7 @@ fn wait_for(ui: &AppWindow, timeout_ms: u64, done: impl Fn(&AppWindow) -> bool) 
 const BALATRO: &str = r#"install = { game = "balatro" }
 app_id = "2379780"
 target = { kind = "linux" }
-root = "${storage.shared}/games/balatro"
+root = "${storage.scratch}/games/balatro"
 executable = "balatro"
 args = []
 

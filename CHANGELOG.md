@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The `shared` storage (`/sgoinfre`) and everything built on it: the
+  `[storage.NAME] writable = false` option, `[saves] overlays` (read-only
+  `lower` dirs), the prebuilt Steam copy and the Steam client's `frozen`
+  mode, and `/sgoinfre` in Conty's `host_dirs`. Eden's keys are now installed
+  from its menu and kept with `[persist]`; the GBA example ROM lives in
+  `${storage.data}/roms/gba`. Remote play over sshfs (`[storage.remote]`) is
+  unchanged.
+
 ### Added
 
 - UI: a 42 PROJECTS page listing 42 student game projects, from the server's

@@ -1,6 +1,6 @@
 # A Game Boy Advance ROM, run with mGBA (examples/emulators/mgba.toml).
 target = { kind = "rom", value = "gba" }
-root = "${storage.shared}/roms/gba"
+root = "${storage.data}/roms/gba"
 executable = "SuperMarioBros3.gba"
 args = []
 

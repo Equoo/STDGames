@@ -17,11 +17,6 @@ XDG_CACHE_HOME = "${game.root}/home/.cache"
 # Steam updates itself in its dir: no overlay into the home.
 [saves]
 game_dir = "direct"
-# A prebuilt client on shared storage (scripts/publish-steam.sh), shown under
-# the Steam dir: no 3 GB download on a new machine. Updates land in scratch.
-overlays = [
-	{ path = "${game.root}/home/.local/share/Steam", lower = "${storage.shared}/clients/steam/Steam" },
-]
 
 [client]
 # Ours by path; any other Steam of this user (started by hand, by a script) by
@@ -51,9 +46,3 @@ enabled = true
 [modes.silent]
 enabled = true
 args = ["-silent"]
-
-# With the shared copy only: no update check at start (an update would land in
-# each machine's scratch); refresh the copy with scripts/publish-steam.sh.
-[modes.frozen]
-enabled = true
-args = ["-silent", "-nobootstrapupdate", "-skipinitialbootstrap", "-noverifyfiles"]

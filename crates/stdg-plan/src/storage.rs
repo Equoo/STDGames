@@ -12,18 +12,11 @@ use serde::Deserialize;
 pub struct StorageSpec {
     /// Paths tried in order; `${env:...}` and `~` are expanded.
     pub candidates: Vec<String>,
-    /// Must be writable (created when missing); else it must exist.
-    #[serde(default = "yes")]
-    pub writable: bool,
     /// `stdgames storage` warns above this many MB.
     pub warn_above_mb: Option<u64>,
     /// A remote dir mounted with sshfs at the picked candidate, which is
     /// then only the mountpoint: games run from it without being installed.
     pub sshfs: Option<SshfsSpec>,
-}
-
-fn yes() -> bool {
-    true
 }
 
 /// `sshfs = { ... }` of a `[storage.NAME]`: the SSH server sharing games
@@ -142,9 +135,6 @@ fn usable(path: &Path, spec: &StorageSpec) -> bool {
     if spec.sshfs.is_some() {
         return std::fs::create_dir_all(path).is_ok();
     }
-    if !spec.writable {
-        return path.is_dir();
-    }
     if std::fs::create_dir_all(path).is_err() {
         return false;
     }
@@ -158,11 +148,10 @@ fn usable(path: &Path, spec: &StorageSpec) -> bool {
 mod tests {
     use super::*;
 
-    fn spec(candidates: &[&str], writable: bool) -> StorageSpec {
+    fn spec(candidates: &[&str]) -> StorageSpec {
         StorageSpec {
             warn_above_mb: None,
             candidates: candidates.iter().map(|c| (*c).to_string()).collect(),
-            writable,
             sshfs: None,
         }
     }
@@ -176,24 +165,18 @@ mod tests {
             "EMPTY" => Some(String::new()),
             _ => None,
         };
-        // Unset or empty variables and relative paths are skipped; writable ones are created.
-        let s = spec(
-            &["${env:NOPE}/a", "${env:EMPTY}/b", "rel", "${env:BASE}/c/d"],
-            true,
-        );
+        // Unset or empty variables and relative paths are skipped; the dir is created.
+        let s = spec(&["${env:NOPE}/a", "${env:EMPTY}/b", "rel", "${env:BASE}/c/d"]);
         assert_eq!(pick(&s, &env), Some(dir.path().join("c/d")));
         assert!(dir.path().join("c/d").is_dir());
-        // Read-only ones must exist.
-        let s = spec(&["${env:BASE}/missing", "${env:BASE}/c"], false);
-        assert_eq!(pick(&s, &env), Some(dir.path().join("c")));
-        assert_eq!(pick(&spec(&["/proc/stdg-no"], true), &env), None);
+        assert_eq!(pick(&spec(&["/proc/stdg-no"]), &env), None);
     }
 
     #[test]
     fn names_resolve_once_and_unknown_ones_are_errors() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().to_string_lossy().into_owned();
-        let specs = BTreeMap::from([("scratch".to_string(), spec(&[&path], true))]);
+        let specs = BTreeMap::from([("scratch".to_string(), spec(&[&path]))]);
         let env = |_: &str| None;
         let storage = Storage::new(&specs, &env);
         assert_eq!(storage.get("scratch"), Ok(path.clone()));

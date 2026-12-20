@@ -29,7 +29,7 @@
 # `sshfs_path` mounts `sshfs` storages (sshfs on PATH when it is missing;
 # tools/build-sshfs.sh builds a static one there).
 baseline_layers = [
-	{ id = "conty", params = { conty_path = "${launcher.cwd}/examples/conty.sh", sshfs_path = "${launcher.cwd}/examples/sshfs", host_dirs = "/goinfre,/sgoinfre", data_dir = "${storage.scratch}/conty" } },
+	{ id = "conty", params = { conty_path = "${launcher.cwd}/examples/conty.sh", sshfs_path = "${launcher.cwd}/examples/sshfs", host_dirs = "/goinfre", data_dir = "${storage.scratch}/conty" } },
 	{ id = "cgroup" },
 ]
 
@@ -60,14 +60,10 @@ env = { DRI_PRIME = "1" }
 # peers = []          # "host:port", when multicast is blocked
 
 # Named locations for `${storage.NAME}`: the first usable candidate wins
-# (writable ones are created). Change them for another environment.
+# (it is created). Change them for another environment.
 # Big, local, may be wiped: store installs, caches.
 [storage.scratch]
 candidates = ["/goinfre/${env:USER}/stdgames", "/tmp/stdgames-${env:USER}"]
-# Shared network storage, read-only: prebuilt installs.
-[storage.shared]
-candidates = ["/sgoinfre/${env:USER}/stdgames"]
-writable = false
 # Small and kept (home quota): configs, saves, logins.
 [storage.data]
 candidates = ["${env:XDG_DATA_HOME}/stdgames", "~/.local/share/stdgames"]

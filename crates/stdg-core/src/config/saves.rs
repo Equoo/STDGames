@@ -22,24 +22,10 @@ pub struct SavesConfig {
     /// games (emulators save next to the ROM). Save dirs inside the game dir
     /// stay in the profile.
     pub root_store: Option<String>,
-    /// Read-only dirs shown under writable ones, e.g. a prebuilt install on
-    /// shared storage.
-    #[serde(default)]
-    pub overlays: Vec<Overlay>,
     /// Sync the save dirs with the game's Steam Cloud (`app_id`) around each
     /// launch; needs `stdgames steam login`.
     #[serde(default)]
     pub steam_cloud: bool,
-}
-
-/// `lower` shown under `path`; writes land in `path` itself, as the host sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Overlay {
-    /// The writable dir, mounted over itself.
-    pub path: String,
-    /// Read-only content; skipped when missing.
-    pub lower: String,
 }
 
 /// How the game dir is mounted.
