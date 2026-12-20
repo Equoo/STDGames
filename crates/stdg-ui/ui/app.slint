@@ -152,6 +152,9 @@ export component AppWindow inherits Window {
 
     // The page, scrolling under the header.
     scroller := Flickable {
+        // The wheel and touch scroll it; a mouse drag is left to what is
+        // under it, such as the carousel, as in the std ScrollView.
+        mouse-drag-pan-enabled: false;
         x: root.main-x;
         width: root.width - root.main-x;
         content-y <=> Nav.scroll-y;

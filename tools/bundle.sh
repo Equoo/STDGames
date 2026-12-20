@@ -127,6 +127,8 @@ if [ ! -x "\$dir/stdgames" ]; then
     mv "\$tmp" "\$dir"
 fi
 export PATH="\$dir:\$PATH" STDG_BIN="\$dir/stdgames"
+# What a desktop entry opens: \$dir goes with the next version.
+export STDG_BUNDLE="\$(realpath "\$0")"
 [ -d "\$dir/config" ] && export STDG_CONFIG_DIR="\$dir/config"
 [ -z "\${STDG_SERVER_CA:-}" ] && [ -f "\$dir/server-ca.crt" ] && export STDG_SERVER_CA="\$dir/server-ca.crt"
 # No arguments: stdgames opens the UI.

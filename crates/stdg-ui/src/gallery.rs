@@ -3,16 +3,27 @@
 //! downloaded into the image cache and decoded on a worker thread, and shown
 //! as each arrives. Videos without a still get one from ffmpeg, as do
 //! pictures the image decoders do not read (Steam's AVIF posters).
+//! Animated pictures (GIF, WebP, APNG) play in a loop, as in a browser.
 
 use std::{
     cell::RefCell,
     collections::HashMap,
+    fs::File,
+    io::BufReader,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, Instant},
 };
 
-use slint::{ComponentHandle as _, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use image::{
+    AnimationDecoder as _, ImageFormat,
+    codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder},
+};
+use slint::{
+    ComponentHandle as _, Image, Model as _, ModelRc, Rgba8Pixel, SharedPixelBuffer, Timer,
+    TimerMode, VecModel,
+};
 use stdg_launcher::metadata::{ImageSource, Metadata};
 
 use crate::{
@@ -24,6 +35,38 @@ use crate::{
 
 /// Pictures are scaled down to this width: enough for the full-window viewer.
 const MAX_WIDTH: u32 = 1600;
+/// An animation decoded past this many bytes stays still on its first frame.
+const MAX_ANIMATION_BYTES: usize = 256 * 1024 * 1024;
+/// Frame delays below this are taken as 100 ms, as browsers do.
+const MIN_DELAY: Duration = Duration::from_millis(20);
+
+/// A decoded picture: one frame, or an animation's frames and their delays.
+type Frames = Vec<(SharedPixelBuffer<Rgba8Pixel>, Duration)>;
+
+/// An animated picture's frames; `Gallery::pictures` holds the shown one.
+struct Animation {
+    frames: Vec<(Image, Duration)>,
+    shown: usize,
+}
+
+impl Animation {
+    /// The frame shown at `elapsed` into the loop.
+    fn frame_at(&self, elapsed: Duration) -> usize {
+        let total: Duration = self.frames.iter().map(|(_, delay)| *delay).sum();
+        let mut at = Duration::from_nanos(
+            (elapsed.as_nanos() % total.as_nanos().max(1))
+                .try_into()
+                .unwrap_or(0),
+        );
+        for (index, (_, delay)) in self.frames.iter().enumerate() {
+            if at < *delay {
+                return index;
+            }
+            at -= *delay;
+        }
+        0
+    }
+}
 
 /// A picture to show: an image, or a still taken from a video.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -51,10 +94,15 @@ struct Gallery {
     game: String,
     content: Content,
     pictures: HashMap<Picture, Image>,
+    animations: HashMap<Picture, Animation>,
+    /// When the animations' loops started.
+    started: Instant,
 }
 
 thread_local! {
     static GALLERY: RefCell<Option<Gallery>> = const { RefCell::new(None) };
+    /// Steps the animations while there are some.
+    static TICKER: Timer = Timer::default();
 }
 
 /// Bumped when another game opens: older workers stop.
@@ -79,13 +127,16 @@ pub fn open(ui: &AppWindow, game: &str, metadata: &Metadata, download: bool) {
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     // The pictures already decoded stay.
-    let mut pictures = GALLERY
+    let (mut pictures, mut animations, started) = GALLERY
         .with(|g| g.borrow_mut().take())
         .filter(|g| g.game == game)
-        .map(|g| g.pictures)
-        .unwrap_or_default();
+        .map_or_else(
+            || (HashMap::new(), HashMap::new(), Instant::now()),
+            |g| (g.pictures, g.animations, g.started),
+        );
     let wanted: Vec<Picture> = wanted(&content);
     pictures.retain(|p, _| wanted.contains(p));
+    animations.retain(|p, _| wanted.contains(p));
     let missing: Vec<Picture> = wanted
         .into_iter()
         .filter(|p| !pictures.contains_key(p))
@@ -95,6 +146,8 @@ pub fn open(ui: &AppWindow, game: &str, metadata: &Metadata, download: bool) {
             game: game.to_owned(),
             content,
             pictures,
+            animations,
+            started,
         });
     });
     apply(ui);
@@ -107,7 +160,7 @@ pub fn open(ui: &AppWindow, game: &str, metadata: &Metadata, download: bool) {
             if GENERATION.load(Ordering::SeqCst) != generation {
                 return;
             }
-            let Some(buffer) = load(&picture, download) else {
+            let Some(frames) = load(&picture, download) else {
                 continue;
             };
             let weak = weak.clone();
@@ -115,13 +168,27 @@ pub fn open(ui: &AppWindow, game: &str, metadata: &Metadata, download: bool) {
                 if GENERATION.load(Ordering::SeqCst) != generation {
                     return;
                 }
+                let mut frames: Vec<(Image, Duration)> = frames
+                    .into_iter()
+                    .map(|(buffer, delay)| (Image::from_rgba8(buffer), delay))
+                    .collect();
                 GALLERY.with(|g| {
                     if let Some(g) = g.borrow_mut().as_mut() {
-                        g.pictures.insert(picture, Image::from_rgba8(buffer));
+                        if frames.len() > 1 {
+                            let animation = Animation { frames, shown: 0 };
+                            let shown = animation.frame_at(g.started.elapsed());
+                            g.pictures
+                                .insert(picture.clone(), animation.frames[shown].0.clone());
+                            g.animations
+                                .insert(picture, Animation { shown, ..animation });
+                        } else if let Some((image, _)) = frames.pop() {
+                            g.pictures.insert(picture, image);
+                        }
                     }
                 });
                 if let Some(ui) = weak.upgrade() {
                     apply(&ui);
+                    animate(&ui);
                 }
             });
         }
@@ -273,13 +340,13 @@ fn apply(ui: &AppWindow) {
 }
 
 /// Downloads (when `download`) and decodes a picture, on a worker thread.
-fn load(picture: &Picture, download: bool) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+fn load(picture: &Picture, download: bool) -> Option<Frames> {
     try_load(picture, download)
         .map_err(|error| eprintln!("picture {picture:?}: {error:#}"))
         .ok()
 }
 
-fn try_load(picture: &Picture, download: bool) -> anyhow::Result<SharedPixelBuffer<Rgba8Pixel>> {
+fn try_load(picture: &Picture, download: bool) -> anyhow::Result<Frames> {
     match picture {
         Picture::Image(source) => image_file(source, download).and_then(|path| {
             decode(&path).or_else(|_| {
@@ -304,6 +371,74 @@ fn try_load(picture: &Picture, download: bool) -> anyhow::Result<SharedPixelBuff
                 ffmpeg_png(&input, &png, true)?;
             }
             decode(&png)
+        }
+    }
+}
+
+/// Starts stepping the animations, if any and not already.
+fn animate(ui: &AppWindow) {
+    let any = GALLERY.with(|g| {
+        g.borrow()
+            .as_ref()
+            .is_some_and(|g| !g.animations.is_empty())
+    });
+    TICKER.with(|ticker| {
+        if !any || ticker.running() {
+            return;
+        }
+        let weak = ui.as_weak();
+        ticker.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+            if let Some(ui) = weak.upgrade() {
+                step(&ui);
+            }
+        });
+    });
+}
+
+/// Shows each animation's current frame; stops when there are none.
+fn step(ui: &AppWindow) {
+    let changed = GALLERY.with(|g| {
+        let mut g = g.borrow_mut();
+        let g = g.as_mut()?;
+        let elapsed = g.started.elapsed();
+        let mut changed = HashMap::new();
+        for (picture, animation) in &mut g.animations {
+            let shown = animation.frame_at(elapsed);
+            if shown != animation.shown {
+                animation.shown = shown;
+                let image = animation.frames[shown].0.clone();
+                g.pictures.insert(picture.clone(), image.clone());
+                changed.insert(picture.clone(), image);
+            }
+        }
+        if g.animations.is_empty() {
+            return None;
+        }
+        let media: Vec<_> = g.content.media.iter().map(|m| m.picture.clone()).collect();
+        let about: Vec<_> = g.content.blocks.iter().map(block_picture).collect();
+        Some((changed, media, about))
+    });
+    let Some((changed, media, about)) = changed else {
+        TICKER.with(Timer::stop);
+        return;
+    };
+    if changed.is_empty() {
+        return;
+    }
+    let store = ui.global::<Store>();
+    let image = |p: &Option<Picture>| p.as_ref().and_then(|p| changed.get(p)).cloned();
+    let rows = store.get_media();
+    for (row, picture) in media.iter().enumerate() {
+        if let (Some(image), Some(mut item)) = (image(picture), rows.row_data(row)) {
+            item.image = image;
+            rows.set_row_data(row, item);
+        }
+    }
+    let rows = store.get_about();
+    for (row, picture) in about.iter().enumerate() {
+        if let (Some(image), Some(mut block)) = (image(picture), rows.row_data(row)) {
+            block.image = image;
+            rows.set_row_data(row, block);
         }
     }
 }
@@ -351,19 +486,75 @@ fn ffmpeg_png(input: &str, png: &Path, seek: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn decode(path: &Path) -> anyhow::Result<SharedPixelBuffer<Rgba8Pixel>> {
-    let mut image = image::ImageReader::open(path)?
-        .with_guessed_format()?
-        .decode()?;
-    if image.width() > MAX_WIDTH {
-        image = image.resize(MAX_WIDTH, u32::MAX, image::imageops::FilterType::Triangle);
+fn decode(path: &Path) -> anyhow::Result<Frames> {
+    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    if let Some(format) = reader.format() {
+        match frames(path, format) {
+            Ok(Some(frames)) => return Ok(frames),
+            Ok(None) => {}
+            Err(error) => eprintln!("animation {}: {error:#}", path.display()),
+        }
     }
-    let rgba = image.into_rgba8();
-    Ok(SharedPixelBuffer::clone_from_slice(
-        rgba.as_raw(),
-        rgba.width(),
-        rgba.height(),
-    ))
+    let image = reader.decode()?.into_rgba8();
+    Ok(vec![(pixels(image), Duration::ZERO)])
+}
+
+/// An animated GIF, WebP or PNG's frames; `None` for one that is not.
+fn frames(path: &Path, format: ImageFormat) -> anyhow::Result<Option<Frames>> {
+    let file = || -> anyhow::Result<_> { Ok(BufReader::new(File::open(path)?)) };
+    let frames = match format {
+        ImageFormat::Gif => GifDecoder::new(file()?)?.into_frames(),
+        ImageFormat::Png => {
+            let decoder = PngDecoder::new(file()?)?;
+            if !decoder.is_apng()? {
+                return Ok(None);
+            }
+            decoder.apng()?.into_frames()
+        }
+        ImageFormat::WebP => {
+            let decoder = WebPDecoder::new(file()?)?;
+            if !decoder.has_animation() {
+                return Ok(None);
+            }
+            decoder.into_frames()
+        }
+        _ => return Ok(None),
+    };
+    let mut decoded = Frames::new();
+    let mut bytes = 0;
+    for frame in frames {
+        let frame = frame?;
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        let delay = Duration::from_millis(u64::from(numer / denom.max(1)));
+        let delay = if delay < MIN_DELAY {
+            Duration::from_millis(100)
+        } else {
+            delay
+        };
+        let buffer = pixels(frame.into_buffer());
+        bytes += buffer.as_bytes().len();
+        if bytes > MAX_ANIMATION_BYTES {
+            eprintln!("animation {}: too big, shown still", path.display());
+            return Ok(None);
+        }
+        decoded.push((buffer, delay));
+    }
+    Ok((decoded.len() > 1).then_some(decoded))
+}
+
+/// At most `MAX_WIDTH` wide.
+fn pixels(mut image: image::RgbaImage) -> SharedPixelBuffer<Rgba8Pixel> {
+    if image.width() > MAX_WIDTH {
+        let height =
+            (u64::from(image.height()) * u64::from(MAX_WIDTH) / u64::from(image.width())).max(1);
+        image = image::imageops::resize(
+            &image,
+            MAX_WIDTH,
+            u32::try_from(height).unwrap_or(u32::MAX),
+            image::imageops::FilterType::Triangle,
+        );
+    }
+    SharedPixelBuffer::clone_from_slice(image.as_raw(), image.width(), image.height())
 }
 
 #[cfg(test)]
@@ -372,7 +563,51 @@ mod tests {
 
     use stdg_launcher::metadata::{ImageSource, Images, Metadata, Movie};
 
-    use super::{Block, Picture, content, wanted};
+    use std::time::Duration;
+
+    use image::{Delay, Frame, Rgba, RgbaImage, codecs::gif::GifEncoder};
+
+    use super::{Animation, Block, Picture, content, decode, wanted};
+
+    #[test]
+    fn plays_an_animated_gif_in_a_loop() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gif = dir.path().join("a.gif");
+        let png = dir.path().join("still.png");
+        {
+            let mut encoder = GifEncoder::new(std::fs::File::create(&gif).expect("create"));
+            for (color, ms) in [(0, 50), (255, 0)] {
+                let image = RgbaImage::from_pixel(4, 2, Rgba([color, 0, 0, 255]));
+                let delay = Delay::from_numer_denom_ms(ms, 1);
+                encoder
+                    .encode_frame(Frame::from_parts(image, 0, 0, delay))
+                    .expect("frame");
+            }
+        }
+        RgbaImage::from_pixel(4, 2, Rgba([0, 0, 0, 255]))
+            .save(&png)
+            .expect("png");
+
+        let frames = decode(&gif).expect("gif");
+        let delays: Vec<_> = frames.iter().map(|(_, delay)| delay.as_millis()).collect();
+        // No delay is taken as 100 ms.
+        assert_eq!(delays, [50, 100]);
+        assert_eq!(frames[1].0.as_bytes()[0], 255);
+        assert_eq!(decode(&png).expect("png").len(), 1);
+
+        let animation = Animation {
+            frames: frames
+                .into_iter()
+                .map(|(_, delay)| (slint::Image::default(), delay))
+                .collect(),
+            shown: 0,
+        };
+        let at = |ms| animation.frame_at(Duration::from_millis(ms));
+        assert_eq!(
+            [at(0), at(49), at(50), at(149), at(150), at(210)],
+            [0, 0, 1, 1, 0, 1]
+        );
+    }
 
     #[test]
     fn videos_come_first_and_the_summary_is_not_repeated() {
