@@ -521,7 +521,7 @@ fn read_frames(
 
 /// `(width, height)` of ffmpeg's output stream line:
 /// `Stream #0:0: Video: rawvideo (RGBA / 0x41424752), rgba(pc, ...), 960x540, q=2-31, ...`.
-fn parse_size(line: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_size(line: &str) -> Option<(u32, u32)> {
     line.split([',', ' '])
         .filter_map(|token| token.split_once('x'))
         .find_map(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))

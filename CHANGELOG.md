@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `projects/` dir (synced and cached with the configs) or a local one. A
   project linked to a game config can be played from its card. A panel
   invites students to ask for theirs to be added on Discord.
+- UI: opening the launcher adds it to the desktop's applications
+  (`~/.local/share/applications/stdgames.desktop`) when there is no entry.
+- UI: animated GIF, WebP and PNG pictures play in a loop in a game's
+  carousel, viewer and description, and so do the description's short muted
+  videos (Steam's GIFs are now WebM loops), instead of waiting for a click.
 - UI: a LAUNCHERS page with the clients and emulators (state, start, stop),
   which were a panel of Settings.
 
@@ -26,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- UI: a game page's pictures load four at a time, its description and loops
+  first, and only the rows that changed are redrawn: Balatro's loops play
+  within half a second of opening it instead of two and a half.
 - UI: the accent (lines, buttons, selections) is blue in the dark theme; it
   stays pink in the light one.
 - UI: game cards, in the library and on Home, are the whole banner, larger,
@@ -37,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   actions on the banner, under the name.
 - UI: the game page ends with its trailers and screenshots in a page-wide
   carousel again (neighbours beside the shown one, endless, moved by the
-  arrows or a click), instead of a stage and a thumbnail strip.
+  arrows, a click or a drag), instead of a stage and a thumbnail strip.
 - The target and runner `native-linux` are now `linux`, and their defaults are
   read from `defaults/runners/linux.toml`. `target = { kind = "native-linux" }`
   still works.

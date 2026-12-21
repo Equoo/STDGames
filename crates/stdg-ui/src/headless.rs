@@ -2384,6 +2384,62 @@ pub fn run_media(dir: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(index == shown, "right arrow: index {index}, not {shown}");
     frames(&ui, 1000);
     shot("media-carousel-forward", at_carousel)?;
+    // Grabbed and thrown: it follows the pointer, and clicks nothing.
+    let drag = |by: f32, name: Option<&str>| -> anyhow::Result<i32> {
+        let button = PointerEventButton::Left;
+        let at = |x: f32| LogicalPosition::new(1001.0 + x, middle);
+        let scrolled = ui.global::<Nav>().get_scroll_y();
+        pointer(&ui, 1001.0, middle);
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: at(0.0),
+            button,
+        });
+        // A hand drifts: up to 24px down, past the page's own drag threshold.
+        for step in 1..=10 {
+            let part = step as f32 / 10.0;
+            pointer(&ui, 1001.0 + by * part, middle + 24.0 * part);
+            frames(&ui, 16);
+        }
+        if let Some(name) = name {
+            save(dir, name, &ui)?;
+        }
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(1001.0 + by, middle + 24.0),
+            button,
+        });
+        if let Some(name) = name {
+            frames(&ui, 16);
+            save(dir, &format!("{name}-released"), &ui)?;
+        }
+        frames(&ui, 1000);
+        anyhow::ensure!(!store.get_viewer_open(), "the drag clicked the media");
+        anyhow::ensure!(
+            (ui.global::<Nav>().get_scroll_y() - scrolled).abs() < 0.5,
+            "the drag scrolled the page"
+        );
+        Ok(store.get_media_index())
+    };
+    for (by, expected, name) in [
+        (-200.0, shown + 1, Some("media-drag-left")),
+        (30.0, shown + 1, None),
+        (200.0, shown, Some("media-drag-right")),
+        (-600.0, shown + 2, None),
+        (90.0, shown + 1, None),
+        (90.0, shown, None),
+    ] {
+        let (index, expected) = (drag(by, name)?, expected % count);
+        println!("drag by {by}: index {index}");
+        anyhow::ensure!(index == expected, "not {expected}");
+    }
+    // As before the drags: going forward.
+    click(&ui, 1356.0, middle);
+    frames(&ui, 1000);
+    store.set_media_index(shown);
+    frames(&ui, 1000);
+    store.set_media_index((shown + count - 1) % count);
+    frames(&ui, 1000);
+    click(&ui, 1356.0, middle);
+    frames(&ui, 1000);
     click(&ui, 1001.0, middle);
     frames(&ui, 300);
     println!(

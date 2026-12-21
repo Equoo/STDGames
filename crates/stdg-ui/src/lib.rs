@@ -41,6 +41,7 @@ mod backend;
 mod background;
 mod clipboard;
 mod contrast;
+mod desktop;
 mod fake;
 mod gallery;
 mod headless;
@@ -183,6 +184,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         .context("select the winit + Skia backend")?;
     // The Wayland app id / X11 class, to find the windows in `hyprctl clients`.
     slint::set_xdg_app_id("stdgames").context("set the app id")?;
+    desktop::install();
     let splash = (std::env::var_os("STDG_POC_NO_SPLASH").is_none())
         .then(SplashWindow::new)
         .transpose()?;
